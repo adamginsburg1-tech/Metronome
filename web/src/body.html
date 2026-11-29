@@ -457,6 +457,7 @@
       <button type="button" role="tab" id="tab-sound" aria-controls="pane-sound" aria-selected="false" tabindex="-1">Sound</button>
       <button type="button" role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false" tabindex="-1">Look</button>
       <button type="button" role="tab" id="tab-ipad" aria-controls="pane-ipad" aria-selected="false" tabindex="-1">iPad</button>
+      <button type="button" role="tab" id="tab-data" aria-controls="pane-data" aria-selected="false" tabindex="-1">Data</button>
       <button type="button" role="tab" id="tab-test" aria-controls="pane-test" aria-selected="false" tabindex="-1">Test</button>
     </div>
     <div class="sheet-body">
@@ -554,6 +555,40 @@
           <p class="hint">May pause music playing in another app.</p>
           <label class="toggle"><input type="checkbox" id="opt-route" checked> Stop if the audio output changes</label>
         </div>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-data" aria-labelledby="tab-data" hidden>
+        <fieldset class="field">
+          <legend>Back up</legend>
+          <p class="hint">Everything you make in POCKET (songs, routines, grooves, meters, settings and practice history) is kept only on this device. Browsers can clear a site's stored data, so save a backup file somewhere safe, such as the Files app.</p>
+          <label class="toggle"><input type="checkbox" id="backup-files" checked> Include charts and my sounds <span id="backup-files-size"></span></label>
+          <div class="actions">
+            <button type="button" class="btn primary" id="backup-save">Save backup file</button>
+            <button type="button" class="btn" id="backup-share" hidden>Share…</button>
+          </div>
+          <p class="hint" id="backup-status" role="status" aria-live="polite"></p>
+          <p class="hint" id="backup-last"></p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Restore</legend>
+          <p class="hint">Pick a backup file. You can add what this device is missing, or replace everything with the backup.</p>
+          <div class="actions"><button type="button" class="btn" id="restore-choose">Choose backup file…</button></div>
+          <input type="file" id="restore-file" accept=".json,application/json" hidden>
+          <div class="restore-panel" id="restore-panel" hidden>
+            <p id="restore-summary"></p>
+            <div class="actions">
+              <button type="button" class="btn primary" id="restore-merge">Add what's missing</button>
+              <button type="button" class="btn danger" id="restore-replace">Replace everything</button>
+              <button type="button" class="btn" id="restore-cancel">Cancel</button>
+            </div>
+          </div>
+          <p class="hint" id="restore-status" role="status" aria-live="polite"></p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Storage</legend>
+          <p class="hint" id="data-storage"></p>
+          <div class="actions"><button type="button" class="btn" id="data-persist" hidden>Ask the browser to keep it</button></div>
+        </fieldset>
       </div>
 
       <div class="pane results" role="tabpanel" id="pane-test" aria-labelledby="tab-test" hidden>

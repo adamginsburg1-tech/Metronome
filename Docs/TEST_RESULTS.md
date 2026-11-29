@@ -480,3 +480,15 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   a target behind the start warns; +5 by hand re-bases (Stop returned 125); Pause hides the line
   and Resume carries on at 135; Practice ignores it; axe 0 violations with the editor open;
   fits at iPad, iPhone portrait and landscape (an overlapping row of steppers was found and fixed).
+
+## Backup and restore (D-049)
+- **Browser (Chromium):** built a song with notes, a PDF chart, a saved custom meter and an
+  imported sound; saved a full backup (73 KB: 4 songs, 1 meter, 1 sound, 1 chart) and one without
+  files (4 KB); wiped localStorage and both IndexedDB stores; Replace restored songs, meter chip,
+  notes, the chart (page 1 of 3) and the sound; a backup without files kept the chart and sound;
+  Add-what's-missing into a device with its own song gave both sets; not-JSON, another app's
+  file and a version-99 file are refused with the right message and no restore panel; two taps
+  to replace; download name and the "Saved …" status; axe 0 violations with the restore panel
+  open; no overflow at 390 px; the new tab reachable by arrow keys.
+- **Not tested:** the iOS share sheet and saving to Files (needs the iPad); `persist()` is
+  granted differently by Safari, Chrome and the Home Screen build.

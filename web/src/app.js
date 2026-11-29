@@ -134,7 +134,9 @@
   // ---------- persistence (per-device conveniences only) ----------
   const STORE_KEY = "pocket-webtest-v1";
   function loadStore() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } }
+  let storeLocked = false; // set while a backup is being restored, so nothing writes over it
   function saveStore() {
+    if (storeLocked) return;
     if (typeof renderPresetCurrent === "function" && document.getElementById("preset-name")) { try { renderPresetCurrent(); } catch { /* not ready yet */ } }
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
@@ -144,7 +146,7 @@
         accentStyle: settings.accentStyle, countInSound: settings.countInSound, subVolume: settings.subVolume,
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
-        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters,
+        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
@@ -185,6 +187,7 @@
     concept: CONCEPTS.some((c) => c.id === stored.concept) ? stored.concept : "d",
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
+    lastBackup: typeof stored.lastBackup === "string" ? stored.lastBackup : null,
     // Tempo trainer (D-048): every `trainerEvery` bars the tempo moves `trainerAmount` BPM up or down toward `trainerTarget`.
     trainerOn: stored.trainerOn === true,
     trainerEvery: Number.isInteger(stored.trainerEvery) && stored.trainerEvery >= 1 && stored.trainerEvery <= 64 ? stored.trainerEvery : 4,
@@ -2960,7 +2963,7 @@
   // ---------- settings sheet ----------
   // Non-modal on purpose: it stops above the transport so Stop always works
   // while it's open (Docs/UX.md principle 4). Esc, Done or the backdrop close it.
-  const TABS = ["click", "sound", "look", "ipad", "test"];
+  const TABS = ["click", "sound", "look", "ipad", "data", "test"];
   let lastFocus = null;
   function fitSheet() {
     const h = document.querySelector(".transport").offsetHeight;
@@ -2974,6 +2977,7 @@
     $("settings-scrim").hidden = false;
     $("open-settings").setAttribute("aria-expanded", "true");
     selectTab(tab || settings.settingsTab || "click", false);
+    if (typeof renderData === "function") renderData();
     $("settings-title").setAttribute("tabindex", "-1");
     $("settings-title").focus();
   }
@@ -2994,6 +2998,7 @@
       if (on && focus) tab.focus();
     }
     settings.settingsTab = name;
+    if (name === "data" && typeof renderData === "function") renderData();
     $("settings").querySelector(".sheet-body").scrollTop = 0;
     saveStore();
   }
@@ -3920,7 +3925,214 @@
   $("mixer-reset").addEventListener("click", () => { settings.mix = defaultMix(); applyMix(); renderMixer(); saveStore(); });
   $("rail-groove").addEventListener("click", () => $("groove-panel").scrollIntoView({ behavior: "smooth", block: "start" }));
 
+  // ---------- backup and restore (D-049) ----------
+  // Everything lives in this browser's storage, which the browser may clear. A backup is one
+  // JSON file: the saved state (songs, settings, routines, grooves, meters, history) and,
+  // if asked, the charts and your own sounds. Restore either replaces everything or adds
+  // what this device is missing.
+  const BACKUP_APP = "pocket-webtest";
+  const BACKUP_VERSION = 1;
+  const bytesToBase64 = (bytes) => {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  };
+  const floatsToBase64 = (f) => (f ? bytesToBase64(new Uint8Array(f.buffer, f.byteOffset, f.byteLength)) : null);
+  const base64ToFloats = (b64) => { const u = SND.fromBase64(b64); return new Float32Array(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); };
+  const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+  async function chartsAll() {
+    try {
+      const keys = await chartStore("readonly", (st) => st.getAllKeys());
+      const values = await chartStore("readonly", (st) => st.getAll());
+      return keys.map((id, i) => ({ id, rec: values[i] })).filter((x) => x.rec && x.rec.data);
+    } catch { return Object.entries(memCharts).map(([id, rec]) => ({ id, rec })); }
+  }
+  async function backupFilesSize() {
+    const [charts, sounds] = await Promise.all([chartsAll(), soundAll()]);
+    const bytes = charts.reduce((a, c) => a + (c.rec.data.byteLength || 0), 0) + sounds.reduce((a, r) => a + ((r.beat ? r.beat.byteLength : 0) + (r.accent ? r.accent.byteLength : 0)), 0);
+    return { charts: charts.length, sounds: sounds.length, bytes };
+  }
+  async function buildBackup(includeFiles) {
+    storeLocked = false;
+    settings.lastBackup = new Date().toISOString();
+    saveStore();
+    const out = { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: settings.lastBackup, store: loadStore() };
+    if (includeFiles) {
+      out.sounds = (await soundAll()).filter((r) => r && r.beat && r.sr).map((r) => ({ id: r.id, label: r.label, sr: r.sr, added: r.added, beat: floatsToBase64(r.beat), accent: floatsToBase64(r.accent) }));
+      out.charts = (await chartsAll()).map(({ id, rec }) => ({ id, name: rec.name, added: rec.added, size: rec.size, data: bytesToBase64(new Uint8Array(rec.data)) }));
+    }
+    return out;
+  }
+  const backupName = () => `pocket-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  function downloadText(text, name) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function makeBackup(share) {
+    const status = $("backup-status");
+    status.classList.remove("error");
+    status.textContent = "Preparing the backup…";
+    try {
+      const text = JSON.stringify(await buildBackup($("backup-files").checked));
+      const name = backupName();
+      if (share) {
+        const file = new File([text], name, { type: "application/json" });
+        if (!(navigator.canShare && navigator.canShare({ files: [file] }))) throw new Error("This browser can't share files.");
+        await navigator.share({ files: [file], title: "POCKET backup" });
+      } else downloadText(text, name);
+      status.textContent = `${share ? "Shared" : "Saved"} ${name} (${fmtBytes(text.length)}).`;
+      log(`Backup ${share ? "shared" : "saved"}: ${name}, ${fmtBytes(text.length)}`);
+      renderData();
+    } catch (e) {
+      if (e && e.name === "AbortError") { status.textContent = ""; return; } // closed the share sheet
+      status.classList.add("error");
+      status.textContent = "POCKET couldn't make the backup. Try again, or leave out the charts and sounds.";
+      log(`Backup failed: ${e.message}`, "warn");
+    }
+  }
+
+  let pendingBackup = null;
+  let restoreArmed = false;
+  function restoreStatus(text, isError = false) {
+    const el = $("restore-status");
+    el.textContent = text;
+    el.classList.toggle("error", isError);
+  }
+  async function chooseBackup(file) {
+    pendingBackup = null;
+    $("restore-panel").hidden = true;
+    restoreStatus("Reading the file…");
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || data.app !== BACKUP_APP || !data.store || typeof data.store !== "object") throw new Error("not a POCKET backup");
+      if (!Number.isInteger(data.version) || data.version > BACKUP_VERSION) {
+        restoreStatus("This backup was made by a newer version of POCKET. Update POCKET, then try again.", true);
+        return;
+      }
+      pendingBackup = data;
+      const st = data.store, count = (k) => (Array.isArray(st[k]) ? st[k].length : 0);
+      const parts = [`${count("presets")} songs`, `${count("routines")} routines`, `${count("userGrooves")} grooves`, `${count("userMeters")} meters`, `${count("sessions")} practice sessions`];
+      if (Array.isArray(data.sounds)) parts.push(`${data.sounds.length} sounds`);
+      if (Array.isArray(data.charts)) parts.push(`${data.charts.length} charts`);
+      const when = data.exportedAt ? new Date(data.exportedAt).toLocaleString() : "an unknown time";
+      $("restore-summary").textContent = `Backup from ${when}: ${parts.join(", ")}.${Array.isArray(data.charts) ? "" : " It has no charts or sounds, so yours stay as they are."}`;
+      $("restore-panel").hidden = false;
+      restoreStatus("");
+      $("restore-merge").focus({ preventScroll: true });
+    } catch {
+      restoreStatus("POCKET couldn't read that file. Pick a backup file that POCKET saved.", true);
+    }
+  }
+  function mergeStores(cur, inc) {
+    const out = JSON.parse(JSON.stringify(cur));
+    const addById = (key) => {
+      const have = new Set((out[key] || []).map((x) => x.id));
+      out[key] = (out[key] || []).concat((inc[key] || []).filter((x) => x && x.id && !have.has(x.id)));
+    };
+    const before = new Set((out.presets || []).map((p) => p.id));
+    addById("presets"); addById("routines"); addById("userGrooves");
+    out.userMeters = [...new Set([...(out.userMeters || []), ...(Array.isArray(inc.userMeters) ? inc.userMeters : [])])].slice(0, USER_METER_MAX);
+    const dates = new Set((out.sessions || []).map((x) => x.date));
+    out.sessions = (out.sessions || []).concat((inc.sessions || []).filter((x) => x && x.date && !dates.has(x.date)))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 20);
+    const notes = { ...(out.presetNotes || {}) };
+    for (const p of out.presets || []) if (!before.has(p.id) && inc.presetNotes && inc.presetNotes[p.id] !== undefined) notes[p.id] = inc.presetNotes[p.id];
+    out.presetNotes = notes;
+    return out;
+  }
+  async function applyBackup(mode) {
+    const data = pendingBackup;
+    if (!data) return;
+    if (isRunning() || eng.status === "paused") { restoreStatus("Stop the click first, then restore.", true); return; }
+    restoreStatus("Restoring…");
+    let failed = 0;
+    try {
+      saveStore();
+      const next = mode === "replace" ? data.store : mergeStores(loadStore(), data.store);
+      if (Array.isArray(data.sounds)) {
+        if (mode === "replace") { try { await soundStore("readwrite", (st) => st.clear()); } catch { failed++; } }
+        const have = mode === "merge" ? new Set((await soundAll()).map((r) => r.id)) : new Set();
+        for (const r of data.sounds) {
+          if (!r || !r.id || !r.beat || have.has(r.id)) continue;
+          try { await soundStore("readwrite", (st) => st.put({ id: r.id, label: r.label, sr: r.sr, added: r.added, beat: base64ToFloats(r.beat), accent: r.accent ? base64ToFloats(r.accent) : null }, r.id)); } catch { failed++; }
+        }
+      }
+      if (Array.isArray(data.charts)) {
+        if (mode === "replace") { try { await chartStore("readwrite", (st) => st.clear()); } catch { failed++; } }
+        const have = mode === "merge" ? new Set((await chartsAll()).map((c) => c.id)) : new Set();
+        for (const c of data.charts) {
+          if (!c || !c.id || !c.data || have.has(c.id)) continue;
+          try {
+            const bytes = SND.fromBase64(c.data);
+            await chartStore("readwrite", (st) => st.put({ name: c.name, added: c.added, size: c.size, data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }, c.id));
+          } catch { failed++; }
+        }
+      }
+      storeLocked = true; // the page is about to reload from what is stored
+      localStorage.setItem(STORE_KEY, JSON.stringify(next));
+      try { sessionStorage.setItem("pocket-restored", `${mode}:${failed}`); } catch { /* no message after the reload */ }
+      location.reload();
+    } catch (e) {
+      storeLocked = false;
+      restoreStatus("POCKET couldn't restore that backup. Nothing was changed on the settings side; try again.", true);
+      log(`Restore failed: ${e.message}`, "warn");
+    }
+  }
+  function announceRestore() {
+    let flag = null;
+    try { flag = sessionStorage.getItem("pocket-restored"); sessionStorage.removeItem("pocket-restored"); } catch { /* nothing */ }
+    if (!flag) return;
+    const [mode, failed] = flag.split(":");
+    showToast(Number(failed) ? `Backup restored, but ${failed} item${failed === "1" ? "" : "s"} couldn't be stored.` : mode === "replace" ? "Backup restored." : "Added what was missing from the backup.");
+  }
+
+  async function renderData() {
+    if (!$("pane-data") || $("pane-data").hidden && $("settings").hidden) return;
+    const last = settings.lastBackup ? new Date(settings.lastBackup) : null;
+    const days = last ? Math.floor((Date.now() - last.getTime()) / 86400000) : null;
+    $("backup-last").textContent = last ? `Last backup: ${days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}.` : "No backup saved from this device yet.";
+    $("backup-share").hidden = !(navigator.canShare && typeof File === "function" && navigator.canShare({ files: [new File(["{}"], "x.json", { type: "application/json" })] }));
+    try {
+      const f = await backupFilesSize();
+      $("backup-files-size").textContent = f.charts + f.sounds === 0 ? "(none yet)" : `(${f.charts} ${f.charts === 1 ? "chart" : "charts"}, ${f.sounds} ${f.sounds === 1 ? "sound" : "sounds"}, about ${fmtBytes(f.bytes)})`;
+    } catch { $("backup-files-size").textContent = ""; }
+    const st = $("data-storage");
+    if (!navigator.storage || !navigator.storage.estimate) { st.textContent = "This browser doesn't say how much it stores or whether it will keep it."; $("data-persist").hidden = true; return; }
+    const [est, kept] = await Promise.all([navigator.storage.estimate().catch(() => null), navigator.storage.persisted ? navigator.storage.persisted().catch(() => false) : false]);
+    st.textContent = `${est && est.usage ? `POCKET is using ${fmtBytes(est.usage)} on this device. ` : ""}${kept ? "The browser has agreed to keep this data." : "The browser may clear this data if the device runs short on space or POCKET goes unused for a long time."}`;
+    $("data-persist").hidden = kept || !navigator.storage.persist;
+  }
+  $("backup-save").addEventListener("click", () => makeBackup(false));
+  $("backup-share").addEventListener("click", () => makeBackup(true));
+  $("restore-choose").addEventListener("click", () => $("restore-file").click());
+  $("restore-file").addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) chooseBackup(f); });
+  $("restore-cancel").addEventListener("click", () => { pendingBackup = null; restoreArmed = false; $("restore-panel").hidden = true; restoreStatus(""); });
+  $("restore-merge").addEventListener("click", () => applyBackup("merge"));
+  $("restore-replace").addEventListener("click", () => {
+    if (!restoreArmed) {
+      restoreArmed = true;
+      $("restore-replace").textContent = "Tap again to replace everything";
+      setTimeout(() => { restoreArmed = false; $("restore-replace").textContent = "Replace everything"; }, 3000);
+      return;
+    }
+    restoreArmed = false;
+    $("restore-replace").textContent = "Replace everything";
+    applyBackup("replace");
+  });
+  $("data-persist").addEventListener("click", async () => {
+    let ok = false;
+    try { ok = await navigator.storage.persist(); } catch { /* not allowed */ }
+    $("data-storage").textContent = ok ? "The browser has agreed to keep this data." : "The browser didn't agree. Keep a backup file, and add POCKET to your Home Screen if you haven't.";
+    if (ok) $("data-persist").hidden = true;
+  });
+  if (IS_PWA && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
   // ---------- boot ----------
+  announceRestore();
   buildDial();
   applyConcept();
   applyLayout();

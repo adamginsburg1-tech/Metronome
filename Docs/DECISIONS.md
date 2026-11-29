@@ -496,3 +496,20 @@ The tempo moves a set amount every few bars toward a target, always on a bar lin
   the current tempo. The web scheduler and `TransportController` apply steps with
   `changingTempo` on the bar line before scheduling past it (earlier clicks never move) and end
   a stop run exactly on its bar line (`trainerStopFrame`, `trainerTick`, a notice).
+
+## D-049 — Backup and restore
+Everything POCKET keeps (songs, routines, grooves, meters, settings, practice history, song
+notes) lives in this browser's localStorage and two IndexedDB stores (charts, your sounds),
+and a browser may clear a site's data. **Settings › Data** adds:
+- **Back up:** one JSON file (`pocket-backup-YYYY-MM-DD.json`) with the saved state and, with
+  the checkbox on (default), the charts and your own sounds (Base64). Save it to Files, or Share…
+  where the browser can share files. Shows what the extras add (count and size) and when you last
+  backed up.
+- **Restore:** choose a file, read what it holds, then **Add what's missing** (songs, routines,
+  grooves, meters, practice sessions, sounds and charts this device lacks; settings stay) or
+  **Replace everything** (two taps). A backup without charts and sounds leaves yours untouched.
+  Not while the click is playing. Files that aren't a POCKET backup, or are from a newer
+  version, are refused with a plain message; the page reloads after a restore and says what happened.
+- **Storage:** how much POCKET uses, whether the browser has agreed to keep it, and a button to
+  ask (`navigator.storage.persist()`); the Home Screen build also asks on its own at start-up.
+The format carries a version so later versions can read older files.
