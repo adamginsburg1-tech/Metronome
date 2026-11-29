@@ -513,3 +513,7 @@ and a browser may clear a site's data. **Settings › Data** adds:
 - **Storage:** how much POCKET uses, whether the browser has agreed to keep it, and a button to
   ask (`navigator.storage.persist()`); the Home Screen build also asks on its own at start-up.
 The format carries a version so later versions can read older files.
+- **claude.ai artifact preview:** the viewer ignores plain download links, so there the backup
+  goes through the viewer's own `downloads` save (declared when publishing), which asks the
+  viewer to confirm; elsewhere (Home Screen build, a browser tab) it is an ordinary download.
+  Declining says "Not saved" and is not an error.

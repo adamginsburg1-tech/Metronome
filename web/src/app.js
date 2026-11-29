@@ -3965,7 +3965,14 @@
     return out;
   }
   const backupName = () => `pocket-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  function downloadText(text, name) {
+  async function downloadText(text, name) {
+    // The claude.ai artifact viewer ignores plain download links; it offers its own save instead.
+    let viewerSave = null;
+    try { viewerSave = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads") : null; } catch { viewerSave = null; }
+    if (viewerSave) {
+      try { await viewerSave.save({ filename: name, data: text }); return; }
+      catch (e) { if (e && e.code === "declined") throw e; /* anything else: try an ordinary download */ }
+    }
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url; a.download = name;
@@ -3983,12 +3990,13 @@
         const file = new File([text], name, { type: "application/json" });
         if (!(navigator.canShare && navigator.canShare({ files: [file] }))) throw new Error("This browser can't share files.");
         await navigator.share({ files: [file], title: "POCKET backup" });
-      } else downloadText(text, name);
+      } else await downloadText(text, name);
       status.textContent = `${share ? "Shared" : "Saved"} ${name} (${fmtBytes(text.length)}).`;
       log(`Backup ${share ? "shared" : "saved"}: ${name}, ${fmtBytes(text.length)}`);
       renderData();
     } catch (e) {
       if (e && e.name === "AbortError") { status.textContent = ""; return; } // closed the share sheet
+      if (e && e.code === "declined") { status.textContent = "Not saved. You chose not to save the file."; return; }
       status.classList.add("error");
       status.textContent = "POCKET couldn't make the backup. Try again, or leave out the charts and sounds.";
       log(`Backup failed: ${e.message}`, "warn");

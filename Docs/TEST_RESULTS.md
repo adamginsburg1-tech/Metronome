@@ -492,3 +492,6 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   open; no overflow at 390 px; the new tab reachable by arrow keys.
 - **Not tested:** the iOS share sheet and saving to Files (needs the iPad); `persist()` is
   granted differently by Safari, Chrome and the Home Screen build.
+- **Backup in the artifact viewer (simulated `window.claude.use("downloads")`):** the file goes
+  through the viewer's save with the right name and valid JSON; declining shows "Not saved…";
+  with no `window.claude` the ordinary download still works. Not checked in the real viewer.
