@@ -101,6 +101,35 @@
     return out.slice(0, limit);
   }
 
+  /**
+   * One step of the bar-based tempo trainer (D-048), taken on a bar line.
+   *   state: { bpm, dir }  dir = +1 heading for the target, -1 heading back to the start
+   *   cfg:   { step (signed BPM, never 0), target, base (the tempo the run started at),
+   *            end: "hold" | "stop" | "bounce" }
+   * Returns { bpm, dir, stop, held }. Steps never overshoot the target (or the start, going
+   * back); once at the target, "hold" keeps it, "stop" ends the run on that bar line, and
+   * "bounce" steps back to the start and then forward again. Working from the current tempo
+   * means a tempo the player changes by hand just becomes the new place to step from.
+   */
+  function trainerNext(state, cfg) {
+    const f = Math.sign(cfg.step);
+    if (!f || !Number.isFinite(cfg.step) || !Number.isFinite(state.bpm)) throw new TimingError("trainer needs a non-zero step");
+    const round = (v) => Math.round(v * 100) / 100;
+    const reached = (b) => (b - cfg.target) * f > -1e-9;    // at or past the target, in the training direction
+    const atStart = (b) => (b - cfg.base) * f < 1e-9;
+    const forward = (b) => { const n = round(b + cfg.step); return (n - cfg.target) * f > 0 ? cfg.target : n; };
+    let { bpm, dir } = state;
+    if (dir >= 0) {
+      if (!reached(bpm)) return { bpm: forward(bpm), dir: 1, stop: false, held: false };
+      if (cfg.end === "stop") return { bpm, dir: 1, stop: true, held: false };
+      if (cfg.end !== "bounce") return { bpm, dir: 1, stop: false, held: true };
+      dir = -1;
+    }
+    if (atStart(bpm)) return { bpm: forward(bpm), dir: 1, stop: false, held: false };
+    const back = round(bpm - cfg.step);
+    return { bpm: (back - cfg.base) * f < 0 ? cfg.base : back, dir: -1, stop: false, held: false };
+  }
+
   function defaultAccents(meter) {
     const map = Array(meter.num).fill(LEVEL.normal);
     if (meter.grouping.some((g) => g > 1)) for (const s of meter.groupStarts) map[s] = LEVEL.group;
@@ -514,5 +543,5 @@
     return k;
   }
 
-  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultGrouping, customMeterId, parseCustomMeterId, groupingSuggestions, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
+  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultGrouping, customMeterId, parseCustomMeterId, groupingSuggestions, trainerNext, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
 });

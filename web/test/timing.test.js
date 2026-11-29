@@ -487,3 +487,43 @@ test("a bar that is not a whole number of cycles ends on a cut-off cycle", () =>
   assert.ok(events.every((e) => e.time < 3.5));
   assert.equal(plan.polyEventsIn(3.5, 7, { notes: 3, beats: 2 })[0].index, 0, "the next bar starts a fresh cycle");
 });
+
+// ---- tempo trainer (trainerNext) ----
+const trainerRun = (cfg, start, steps) => {
+  const out = [];
+  let state = { bpm: start, dir: 1 };
+  for (let i = 0; i < steps; i++) { state = T.trainerNext(state, { base: start, ...cfg }); out.push(state.stop ? "stop" : state.bpm); }
+  return out;
+};
+
+test("trainer steps up to the target and holds", () => {
+  assert.deepEqual(trainerRun({ step: 5, target: 120, end: "hold" }, 100, 7), [105, 110, 115, 120, 120, 120, 120]);
+  assert.equal(T.trainerNext({ bpm: 120, dir: 1 }, { step: 5, target: 120, base: 100, end: "hold" }).held, true);
+});
+
+test("trainer never overshoots the target", () => {
+  assert.deepEqual(trainerRun({ step: 15, target: 120, end: "hold" }, 100, 4), [115, 120, 120, 120]);
+  assert.deepEqual(trainerRun({ step: -15, target: 80, end: "hold" }, 100, 4), [85, 80, 80, 80]);
+});
+
+test("trainer slows down toward a lower target", () => {
+  assert.deepEqual(trainerRun({ step: -10, target: 90, end: "hold" }, 120, 5), [110, 100, 90, 90, 90]);
+});
+
+test("trainer stops after a bar block at the target", () => {
+  assert.deepEqual(trainerRun({ step: 10, target: 120, end: "stop" }, 100, 5), [110, 120, "stop", "stop", "stop"]);
+});
+
+test("trainer bounces between the start and the target", () => {
+  assert.deepEqual(trainerRun({ step: 10, target: 120, end: "bounce" }, 100, 9), [110, 120, 110, 100, 110, 120, 110, 100, 110]);
+  assert.deepEqual(trainerRun({ step: -10, target: 80, end: "bounce" }, 100, 6), [90, 80, 90, 100, 90, 80]);
+  assert.deepEqual(trainerRun({ step: 15, target: 120, end: "bounce" }, 100, 6), [115, 120, 105, 100, 115, 120], "the way back never goes past the start");
+});
+
+test("trainer carries on from a tempo the player changed by hand", () => {
+  const cfg = { step: 5, target: 150, base: 120, end: "hold" };
+  assert.equal(T.trainerNext({ bpm: 133, dir: 1 }, cfg).bpm, 138);
+  assert.equal(T.trainerNext({ bpm: 149, dir: 1 }, cfg).bpm, 150);
+  assert.equal(T.trainerNext({ bpm: 170, dir: 1 }, cfg).held, true, "already past the target: nothing to do");
+  assert.throws(() => T.trainerNext({ bpm: 100, dir: 1 }, { step: 0, target: 120, base: 100, end: "hold" }), T.TimingError);
+});

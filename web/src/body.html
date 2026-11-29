@@ -54,6 +54,7 @@
         <div class="beats" id="beats-preview" aria-label="Beats from the next bar"></div>
       </div>
       <div class="poly-row" id="poly-row" role="img" aria-label="Cross rhythm" hidden></div>
+      <p class="trainer-status" id="trainer-status" hidden></p>
       <p class="gap-status" id="gap-status" hidden>Silent bar · keep going</p>
       <p class="hint">Tap a beat to change its accent: strong, group, normal, silent.</p>
     </section>
@@ -71,6 +72,11 @@
         <legend>Cross rhythm</legend>
         <div class="chips" id="poly-chips"></div>
         <p class="hint" id="poly-summary">Off</p>
+      </fieldset>
+      <fieldset class="field" id="trainer-field">
+        <legend>Tempo trainer</legend>
+        <div class="chips" id="trainer-chips"></div>
+        <p class="hint" id="trainer-summary">Off</p>
       </fieldset>
       <fieldset class="field">
         <legend>Gap click</legend>
@@ -374,6 +380,53 @@
     <p class="hint" id="pe-status" role="status" aria-live="polite"></p>
   </section>
 
+  <!-- Tempo trainer: step the tempo every few bars toward a target. Changes apply as you make them. -->
+  <section class="popover trainer-editor" id="trainer-editor" role="dialog" aria-modal="false" aria-labelledby="te-title" hidden>
+    <div class="popover-head">
+      <h2 id="te-title" tabindex="-1">Tempo trainer</h2>
+      <button type="button" class="btn primary" id="te-done">Done</button>
+    </div>
+    <div class="me-readout" aria-live="polite">
+      <strong id="te-readout">+4</strong>
+      <span id="te-readout-sub">BPM every 4 bars until 160</span>
+    </div>
+    <fieldset class="field">
+      <legend>Direction</legend>
+      <div class="chips" id="te-dir-chips"></div>
+    </fieldset>
+    <div class="me-fields te-fields">
+      <fieldset class="field">
+        <legend>BPM per step</legend>
+        <div class="me-stepper">
+          <button type="button" class="btn" id="te-amount-down" aria-label="Smaller steps">−</button>
+          <button type="button" class="btn me-beats" id="te-amount" aria-label="BPM per step. Tap to type a number.">4</button>
+          <button type="button" class="btn" id="te-amount-up" aria-label="Bigger steps">+</button>
+        </div>
+      </fieldset>
+      <fieldset class="field">
+        <legend>Every (bars)</legend>
+        <div class="me-stepper">
+          <button type="button" class="btn" id="te-every-down" aria-label="Fewer bars between steps">−</button>
+          <button type="button" class="btn me-beats" id="te-every" aria-label="Bars between steps. Tap to type a number.">4</button>
+          <button type="button" class="btn" id="te-every-up" aria-label="More bars between steps">+</button>
+        </div>
+      </fieldset>
+      <fieldset class="field">
+        <legend>Target (BPM)</legend>
+        <button type="button" class="btn me-beats te-target" id="te-target" aria-label="Target tempo. Tap to type a number.">160</button>
+      </fieldset>
+    </div>
+    <fieldset class="field">
+      <legend>At the target</legend>
+      <div class="chips" id="te-end-chips"></div>
+    </fieldset>
+    <p class="hint">The tempo changes on a bar line, counted from the first bar after the count-in. Stop puts the tempo back to where you started. A tempo you set by hand while it runs becomes the new start.</p>
+    <div class="popover-actions">
+      <button type="button" class="btn danger" id="te-off">Turn off</button>
+    </div>
+    <p class="hint" id="te-status" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>
@@ -420,6 +473,12 @@
           <div class="chips" id="poly-chips-sheet"></div>
           <p class="hint" id="poly-summary-sheet">Off</p>
           <p class="hint">A second click that plays evenly spaced notes against the beat, on its own sound, started again every bar.</p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Tempo trainer</legend>
+          <div class="chips" id="trainer-chips-sheet"></div>
+          <p class="hint" id="trainer-summary-sheet">Off</p>
+          <p class="hint">Speeds up or slows down by a set amount every few bars, always on a bar line, and puts the tempo back when you stop.</p>
         </fieldset>
         <fieldset class="field">
           <legend>Gap click</legend>

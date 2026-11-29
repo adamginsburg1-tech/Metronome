@@ -138,11 +138,12 @@
     if (typeof renderPresetCurrent === "function" && document.getElementById("preset-name")) { try { renderPresetCurrent(); } catch { /* not ready yet */ } }
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        bpm: settings.bpm, meterId: settings.meterId, accents: settings.accents, subdivision: settings.subdivision,
+        // While the trainer is running the tempo moves; what is kept is the one it started from.
+        bpm: eng.trainer ? eng.trainer.base : settings.bpm, meterId: settings.meterId, accents: settings.accents, subdivision: settings.subdivision,
         countInMode: settings.countInMode, countInBars: settings.countInBars, tempoChange: settings.tempoChange, tempoChangeV: 2, sound: settings.sound, volume: settings.volume,
         accentStyle: settings.accentStyle, countInSound: settings.countInSound, subVolume: settings.subVolume,
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
-        workspace: settings.workspace, phoneTab: settings.phoneTab, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
+        workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
         gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
@@ -184,6 +185,13 @@
     concept: CONCEPTS.some((c) => c.id === stored.concept) ? stored.concept : "d",
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
+    // Tempo trainer (D-048): every `trainerEvery` bars the tempo moves `trainerAmount` BPM up or down toward `trainerTarget`.
+    trainerOn: stored.trainerOn === true,
+    trainerEvery: Number.isInteger(stored.trainerEvery) && stored.trainerEvery >= 1 && stored.trainerEvery <= 64 ? stored.trainerEvery : 4,
+    trainerAmount: Number.isInteger(stored.trainerAmount) && stored.trainerAmount >= 1 && stored.trainerAmount <= 50 ? stored.trainerAmount : 4,
+    trainerUp: stored.trainerUp !== false,
+    trainerTarget: Number.isFinite(stored.trainerTarget) && stored.trainerTarget >= 20 && stored.trainerTarget <= 300 ? Math.round(stored.trainerTarget) : 160,
+    trainerEnd: ["hold", "stop", "bounce"].includes(stored.trainerEnd) ? stored.trainerEnd : "hold",
     // Cross rhythm (D-047): `polyNotes` evenly spaced notes in the time of `polyBeats` beats, restarted each bar.
     polyOn: stored.polyOn === true,
     polyNotes: Number.isInteger(stored.polyNotes) && stored.polyNotes >= 1 && stored.polyNotes <= 16 ? stored.polyNotes : 3,
@@ -239,7 +247,7 @@
   // Notes per preset ("song"), kept apart from the preset values so editing them
   // never marks a preset as edited.
   const presetNotes = stored.presetNotes && typeof stored.presetNotes === "object" ? stored.presetNotes : {};
-  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix", "polyOn", "polyNotes", "polyBeats", "polySound"];
+  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix", "polyOn", "polyNotes", "polyBeats", "polySound", "trainerOn", "trainerEvery", "trainerAmount", "trainerUp", "trainerTarget", "trainerEnd"];
   const presets = Array.isArray(stored.presets) ? stored.presets : [
     { id: "p-quick", name: "Quick Click", bpm: 120, meterId: "4/4", accents: null, subdivision: 1, sound: "wood", countInMode: "every", countInBars: 1 },
     { id: "p-pedal", name: "Double pedal eighths", bpm: 130, meterId: "4/4", accents: null, subdivision: 2, sound: "wood", countInMode: "every", countInBars: 1 },
@@ -256,7 +264,7 @@
     soundingPattern: null, catchingUp: false,
     worker: null, fallbackTimer: null, lastTick: 0,
     wakeLock: null, runStartPerf: 0, hiddenAt: null, missedAtHide: 0,
-    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null,
+    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null, trainer: null,
     clockRef: null, currentUnit: -1, currentRole: null, currentBar: null, countInBars: 0,
   };
   const stats = freshStats();
@@ -517,6 +525,7 @@
       eng.polyNext = null;
       eng.polyCfg = polySnapshot();
       if (eng.polyCfg.on) kitBuffers(eng.polyCfg.sound); // decode now, not in the middle of a bar
+      startTrainer(isResume);
       eng.pending = null;
       eng.queued = null;
       eng.nowNote = null;
@@ -549,6 +558,7 @@
     eng.polyVisual = [];
     eng.polyNext = null;
     if (typeof lightPoly === "function") lightPoly(-1);
+    if (typeof setTrainerStatus === "function") setTrainerStatus("");
     eng.openHat = null;
     if (typeof clearGrooveStep === "function" && eng.grooveVisual) clearGrooveStep();
     eng.pending = null;
@@ -593,6 +603,7 @@
     if ((eng.status === "idle" || eng.status === "interrupted") && !reason) return;
     silence();
     stopSilentTrack();
+    endTrainer();
     if (rt.active) endRoutine();
     if (reason) {
       stats.interruptions++;
@@ -674,7 +685,9 @@
       }
       from = now + MIN_LEAD;
     }
-    const to = now + LOOKAHEAD;
+    let to = now + LOOKAHEAD;
+    if (to <= from) return;
+    to = trainerAdvance(to); // tempo steps land on bar lines; a finished run ends on one
     if (to <= from) return;
     const sounds = kitBuffers(settings.sound);
     for (const e of eng.plan.eventsIn(from, to, { includeGaps: true })) {
@@ -708,6 +721,7 @@
   function applyPending() {
     if (!eng.pending) return;
     const { tempo, pattern } = eng.pending;
+    if (tempo && eng.trainer) eng.trainer.bpm = tempo.bpm; // the trainer steps on from here
     const tempoUnit = settings.tempoChange === "now" ? "step" : settings.tempoChange;
     const apply = (unit) => {
       const pos = eng.plan.firstBoundaryAtOrAfter(eng.scheduledUntil, unit);
@@ -980,6 +994,7 @@
         const t = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
         if ($("cc-length").textContent !== t) $("cc-length").textContent = t;
       }
+      if (eng.trainer) trainerFrame(t);
       let crossNote = null;
       while (eng.polyVisual.length && eng.polyVisual[0].time <= t) crossNote = eng.polyVisual.shift();
       if (crossNote) lightPoly(crossNote.index);
@@ -1124,6 +1139,7 @@
     chip(["swing-chips", "swing-chips-sheet"], SWING_CHOICES, (x) => x.id === settings.swing, pickSwing);
     renderMeterEditor();
     renderPoly();
+    renderTrainer();
     const applies = swingApplies();
     $("swing-field").hidden = !applies;
     $("swing-note-sheet").textContent = applies
@@ -1288,6 +1304,7 @@
     const next = clampBpm(v);
     if (next === settings.bpm) { renderTempo(); return; }
     settings.bpm = next;
+    if (eng.trainer) eng.trainer.base = next; // a tempo you set by hand is the new start
     renderTempo();
     renderTempoNote();
     queueChange("tempo");
@@ -2130,7 +2147,7 @@
   const snapshot = () => Object.fromEntries(PRESET_FIELDS.map((k) => [k, settings[k] === undefined || settings[k] === null ? null : JSON.parse(JSON.stringify(settings[k]))]));
   // Presets saved before a field existed get its default (gaps off); the random
   // pattern number only matters when the preset has one.
-  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false, polyOn: false, polyNotes: 3, polyBeats: 4, polySound: "agogo" };
+  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false, polyOn: false, polyNotes: 3, polyBeats: 4, polySound: "agogo", trainerOn: false, trainerEvery: 4, trainerAmount: 4, trainerUp: true, trainerTarget: 160, trainerEnd: "hold" };
   // A song saved before a mixer channel existed fills in that channel's default.
   const presetValue = (p, k) => (k === "mix" && p.mix ? cleanMix(p.mix) : p[k] !== undefined ? p[k] : PRESET_DEFAULTS[k]);
   const samePreset = (p) => PRESET_FIELDS.every((k) => presetValue(p, k) === undefined || JSON.stringify(presetValue(p, k) ?? null) === JSON.stringify(settings[k] ?? null));
@@ -2313,6 +2330,7 @@
     $("presets-edit").textContent = presetUI.editing ? "Finish editing" : "Edit";
   }
   function loadPreset(p) {
+    if (eng.trainer) { eng.trainer = null; setTrainerStatus(""); }
     for (const k of PRESET_FIELDS) {
       const v = presetValue(p, k);
       if (v !== undefined) settings[k] = v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
@@ -2438,6 +2456,7 @@
     if (!$("settings").hidden) closeSettings();
     closePresets();
     closePolyEditor();
+    closeTrainerEditor();
     me.open = true;
     $("meter-editor").hidden = false;
     renderSetup();
@@ -2655,6 +2674,7 @@
     if (!$("settings").hidden) closeSettings();
     closePresets();
     closeMeterEditor();
+    closeTrainerEditor();
     if (!settings.polyOn) { settings.polyOn = true; onPolyChanged(); saveStore(); }
     pe.open = true;
     $("poly-editor").hidden = false;
@@ -2734,6 +2754,192 @@
     saveStore();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pe.open && $("keypad").hidden) closePolyEditor(); });
+
+  // ---------- tempo trainer (bar-based speed trainer, D-048) ----------
+  // Every `trainerEvery` bars the tempo moves `trainerAmount` BPM toward `trainerTarget`
+  // (up or down), always on a bar line; at the target it holds, stops, or turns back.
+  // The tempo you started at comes back on Stop. A tempo you change by hand becomes the
+  // new place to step from. Not used in Practice (routines have their own ladder).
+  const TRAINER_ENDS = [{ id: "hold", label: "Hold at target" }, { id: "stop", label: "Stop at target" }, { id: "bounce", label: "Back and forth" }];
+  const trainerStep = () => (settings.trainerUp ? 1 : -1) * settings.trainerAmount;
+  /** Settings the stepping logic needs, or null when the trainer is off or has nothing to do. */
+  function trainerConfig(base = settings.bpm) {
+    if (!settings.trainerOn || settings.workspace === "practice" || rt.active) return null;
+    const step = trainerStep();
+    if ((settings.trainerTarget - base) * Math.sign(step) <= 0) return null; // the target must lie ahead of the start
+    return { step, target: settings.trainerTarget, base, end: settings.trainerEnd };
+  }
+  function startTrainer(isResume) {
+    const prev = isResume ? eng.trainer : null;
+    const base = prev ? prev.base : settings.bpm;
+    if (!trainerConfig(base)) { eng.trainer = null; return; }
+    // On Resume the count of bars restarts and the tempo carries on from where it was.
+    eng.trainer = {
+      base, bpm: settings.bpm, dir: prev ? prev.dir : 1, nextBar: settings.trainerEvery, stopAt: null,
+      visual: [], ui: { dir: prev ? prev.dir : 1, nextBar: settings.trainerEvery, holding: false, stopBar: null },
+    };
+  }
+  function endTrainer() {
+    const tr = eng.trainer;
+    eng.trainer = null;
+    setTrainerStatus("");
+    if (tr && settings.bpm !== tr.base) { settings.bpm = tr.base; renderTempo(); }
+  }
+  /** Called by the scheduler for the next window: queue the tempo steps that start inside it. */
+  function trainerAdvance(to) {
+    const tr = eng.trainer;
+    if (!tr) return to;
+    const cfg = trainerConfig(tr.base);
+    if (!cfg) return to;
+    for (let guard = 0; guard < 64; guard++) {
+      if (tr.stopAt !== null) return Math.min(to, tr.stopAt);
+      const at = eng.plan.timeOf({ bar: tr.nextBar, grid: 0 });
+      if (at === null || at >= to) break;
+      const r = T.trainerNext({ bpm: tr.bpm, dir: tr.dir }, cfg);
+      if (r.stop) { tr.stopAt = at; tr.visual.push({ bar: tr.nextBar, kind: "stop" }); return Math.min(to, at); }
+      if (r.bpm !== tr.bpm) {
+        const unit = eng.plan.segments[eng.plan.segments.length - 1].tempo.beatUnit;
+        eng.plan = eng.plan.changingTempoAt(T.makeTempo(r.bpm, unit), { bar: tr.nextBar, grid: 0 });
+        tr.visual.push({ bar: tr.nextBar, kind: "step", bpm: r.bpm, dir: r.dir });
+        tr.heldReported = false;
+        log(`Trainer: ${fmtBpm(r.bpm)} BPM from bar ${tr.nextBar + eng.barOffset + 1}`);
+      } else if (r.held && !tr.heldReported) {
+        tr.heldReported = true;
+        tr.visual.push({ bar: tr.nextBar, kind: "hold", bpm: r.bpm });
+      }
+      tr.bpm = r.bpm;
+      tr.dir = r.dir;
+      tr.nextBar += settings.trainerEvery;
+    }
+    return tr.stopAt !== null ? Math.min(to, tr.stopAt) : to;
+  }
+  /** Called every frame while running: show a step when it is heard, finish a run when its bar line arrives. */
+  function trainerFrame(audioTime) {
+    const tr = eng.trainer;
+    while (tr.visual.length && eng.currentBar !== null && eng.currentBar >= tr.visual[0].bar) {
+      const ev = tr.visual.shift();
+      if (ev.kind === "step") {
+        settings.bpm = ev.bpm;
+        tr.ui.dir = ev.dir;
+        tr.ui.nextBar = ev.bar + settings.trainerEvery;
+        tr.ui.holding = false;
+        tr.ui.turning = false;
+        // On the target already: say what happens at the next bar block, not "+N".
+        if (ev.dir > 0 && (ev.bpm - settings.trainerTarget) * Math.sign(trainerStep()) > -1e-9) {
+          if (settings.trainerEnd === "hold") tr.ui.holding = true;
+          else if (settings.trainerEnd === "stop") tr.ui.stopBar = tr.ui.nextBar;
+          else tr.ui.turning = true;
+        }
+        renderTempo();
+        eng.nowNote = { text: `Trainer: ${fmtBpm(ev.bpm)} BPM`, untilBar: ev.bar + 1 };
+        renderTempoNote();
+      } else if (ev.kind === "hold") tr.ui.holding = true;
+      else tr.ui.stopBar = ev.bar;
+    }
+    if (tr.stopAt !== null && audioTime >= tr.stopAt) {
+      const at = fmtBpm(settings.bpm), base = fmtBpm(tr.base);
+      stop();
+      showToast(`Trainer finished at ${at} BPM. Tempo back to ${base}.`);
+      return;
+    }
+    if (eng.currentBar === null) return;
+    const bars = (n) => `${n} ${n === 1 ? "bar" : "bars"}`;
+    const left = (bar) => Math.max(0, bar - eng.currentBar);
+    const amount = settings.trainerAmount, sign = Math.sign(trainerStep()) * tr.ui.dir > 0 ? "+" : "−";
+    setTrainerStatus(eng.currentBar < 0 ? "Trainer · starts after the count-in"
+      : tr.ui.stopBar !== null ? `Trainer · stops in ${bars(left(tr.ui.stopBar))}`
+      : tr.ui.holding ? `Trainer · holding at ${fmtBpm(settings.bpm)} BPM`
+      : tr.ui.turning ? `Trainer · turns back in ${bars(left(tr.ui.nextBar))}`
+      : `Trainer · ${sign}${amount} BPM in ${bars(left(tr.ui.nextBar))}`);
+  }
+  function setTrainerStatus(text) {
+    const el = $("trainer-status");
+    if (!el) return;
+    el.hidden = !text;
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function trainerSummary() {
+    if (!settings.trainerOn) return "Off";
+    const sign = settings.trainerUp ? "+" : "−";
+    const end = TRAINER_ENDS.find((e) => e.id === settings.trainerEnd).label.toLowerCase();
+    const base = eng.trainer ? eng.trainer.base : settings.bpm;
+    const ahead = (settings.trainerTarget - base) * (settings.trainerUp ? 1 : -1) > 0;
+    return `${sign}${settings.trainerAmount} BPM every ${settings.trainerEvery} ${settings.trainerEvery === 1 ? "bar" : "bars"} until ${settings.trainerTarget} · ${end}${ahead ? "" : ` · the target must be ${settings.trainerUp ? "above" : "below"} the starting tempo (${fmtBpm(base)})`}`;
+  }
+  function renderTrainer() {
+    const items = [{ id: "off", label: "Off", spoken: "Tempo trainer off" }, { id: "on", label: "On", spoken: "Tempo trainer on" }, { id: "setup", label: "Set up…", spoken: "Set up the tempo trainer" }];
+    chip(["trainer-chips", "trainer-chips-sheet"], items, (x) => (x.id === "off" ? !settings.trainerOn : x.id === "on" && settings.trainerOn), (x) => {
+      if (x.id === "setup") { openTrainerEditor(); return; }
+      if (x.id === "on") trainerEnable(); else settings.trainerOn = false;
+    });
+    for (const id of ["trainer-summary", "trainer-summary-sheet"]) { const el = $(id); if (el) el.textContent = trainerSummary(); }
+    renderTrainerEditor();
+  }
+  /** Turn it on; pick a sensible target when the saved one is not ahead of the current tempo. */
+  function trainerEnable() {
+    settings.trainerOn = true;
+    const sign = settings.trainerUp ? 1 : -1;
+    if ((settings.trainerTarget - settings.bpm) * sign <= 0) settings.trainerTarget = Math.round(Math.min(300, Math.max(20, settings.bpm + sign * 40)));
+  }
+
+  const te = { open: false, lastFocus: null };
+  function openTrainerEditor() {
+    if (settings.workspace !== "click") return;
+    te.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets();
+    closeMeterEditor();
+    closePolyEditor();
+    if (!settings.trainerOn) { trainerEnable(); saveStore(); }
+    te.open = true;
+    $("trainer-editor").hidden = false;
+    renderSetup();
+    $("te-title").focus({ preventScroll: true });
+  }
+  function closeTrainerEditor() {
+    if (!te.open) return;
+    te.open = false;
+    $("trainer-editor").hidden = true;
+    const back = te.lastFocus && document.contains(te.lastFocus) && te.lastFocus.offsetParent ? te.lastFocus
+      : [...document.querySelectorAll("#trainer-chips .chip, #trainer-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Set up"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  function renderTrainerEditor() {
+    if (!te.open) return;
+    const sign = settings.trainerUp ? "+" : "−";
+    $("te-readout").textContent = `${sign}${settings.trainerAmount}`;
+    $("te-readout-sub").textContent = trainerSummary().replace(/^[+−]\d+ BPM /, "");
+    $("te-amount").textContent = String(settings.trainerAmount);
+    $("te-every").textContent = String(settings.trainerEvery);
+    $("te-target").textContent = String(settings.trainerTarget);
+    $("te-amount-down").disabled = settings.trainerAmount <= 1;
+    $("te-amount-up").disabled = settings.trainerAmount >= 50;
+    $("te-every-down").disabled = settings.trainerEvery <= 1;
+    $("te-every-up").disabled = settings.trainerEvery >= 64;
+    renderChips($("te-dir-chips"), [{ id: "up", label: "Speed up", spoken: "Speed up toward the target" }, { id: "down", label: "Slow down", spoken: "Slow down toward the target" }],
+      (x) => (x.id === "up") === settings.trainerUp, (x) => {
+        settings.trainerUp = x.id === "up";
+        trainerEnable(); // moves a target that is now on the wrong side
+      });
+    renderChips($("te-end-chips"), TRAINER_ENDS, (x) => x.id === settings.trainerEnd, (x) => { settings.trainerEnd = x.id; });
+    $("te-status").textContent = eng.trainer ? "Running: a change here applies from the next step." : `Starts from the current tempo, ${fmtBpm(settings.bpm)} BPM. Stop brings that tempo back.`;
+  }
+  function teSet(key, n, lo, hi) {
+    n = Math.min(hi, Math.max(lo, Math.round(n)));
+    if (n === settings[key]) return;
+    settings[key] = n;
+    renderSetup(); saveStore();
+  }
+  $("te-done").addEventListener("click", closeTrainerEditor);
+  $("te-off").addEventListener("click", () => { settings.trainerOn = false; saveStore(); closeTrainerEditor(); renderSetup(); });
+  for (const [key, name, lo, hi, title] of [["trainerAmount", "amount", 1, 50, "BPM per step"], ["trainerEvery", "every", 1, 64, "Bars per step"], ["trainerTarget", "target", 20, 300, "Target tempo"]]) {
+    if (name !== "target") {
+      $(`te-${name}-down`).addEventListener("click", () => teSet(key, settings[key] - 1, lo, hi));
+      $(`te-${name}-up`).addEventListener("click", () => teSet(key, settings[key] + 1, lo, hi));
+    }
+    $(`te-${name}`).addEventListener("click", () => openKeypad({ title, value: settings[key], min: lo, max: hi, decimals: 0, unit: name === "target" ? "BPM" : "", anchor: $(`te-${name}`), onSet: (v) => teSet(key, v, lo, hi) }));
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && te.open && $("keypad").hidden) closeTrainerEditor(); });
 
   // Short confirmations (HIG › Feedback: confirm significant actions).
   let toastTimer = null;

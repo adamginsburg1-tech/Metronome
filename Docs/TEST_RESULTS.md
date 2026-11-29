@@ -462,3 +462,21 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   "Hear two bars"; a change while playing lands on the next bar; the dots light in turn; saved
   with a song; survives reload; Practice plays no cross notes; groove plus cross rhythm plays;
   axe 0 violations with the editor open; editor fits at iPad, iPhone portrait and landscape.
+
+## Tempo trainer (D-048)
+- **Node:** 64 tests pass (6 new `trainerNext`: step up and hold; no overshoot up or down; slow
+  down; stop after a block at the target; bounce, including a step that does not divide the
+  range; a tempo set by hand).
+- **Swift:** 104 tests, 0 failures, no warnings (13 new: the same stepping cases, plus the
+  controller: exact frames for a 240 → 260 → 280 run at 48 kHz, chunked scheduling gives the
+  same clicks, stop ends on its bar line with a notice, a hand-set tempo re-bases, Resume
+  carries on at the tempo reached, nothing happens when the target is behind the start).
+- **Audio engine (browser, start times captured from Web Audio):** 240 BPM, +20 every 2 bars to
+  280: beat gaps 0.250 s × 8, 0.231 s × 8, then 0.214 s held; to 260 then stop: 8 beats at 240,
+  8 at 260, then the run ends on the bar line; back and forth from 240 down by 20 every bar to
+  200: 0.250 / 0.273 / 0.300 / 0.273 / 0.250 s blocks of 4 beats. Stop restores 240 in the app
+  and in storage.
+- **Browser:** On with a sensible default target; editor (steppers, number pad, direction, end);
+  a target behind the start warns; +5 by hand re-bases (Stop returned 125); Pause hides the line
+  and Resume carries on at 135; Practice ignores it; axe 0 violations with the editor open;
+  fits at iPad, iPhone portrait and landscape (an overlapping row of steppers was found and fixed).

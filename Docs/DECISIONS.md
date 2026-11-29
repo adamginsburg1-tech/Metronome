@@ -473,3 +473,26 @@ sound and its own mixer channel ("Cross").
   every note in the bar lights under the beat pads. A change while playing lands on the next
   bar line. Saved with songs; not played in Practice.
 - Songs saved before the Cross mixer channel existed fill in its default.
+
+## D-048 — Bar-based tempo trainer
+The tempo moves a set amount every few bars toward a target, always on a bar line.
+- **Settings:** Click engine and Settings › Click get a Tempo trainer row (Off, On, Set up…).
+  The editor sets direction (speed up / slow down), BPM per step (1–50), bars per step (1–64),
+  the target tempo (number pad), and what happens at the target: **hold**, **stop** (play one
+  more block at the target, then stop on a bar line) or **back and forth** (step back to the
+  start tempo and forward again). Saved with songs. Not used in Practice (routines have their
+  own ladder).
+- **Counting:** from the first bar after the count-in, so a 4-bar step plays 4 full bars at
+  each tempo. Steps never overshoot the target (or the start, going back).
+- **On screen:** the big tempo number changes when the step is heard; a line under the beat
+  pads reads "Trainer · +4 BPM in 3 bars", "holding at 160 BPM", "stops in 2 bars" or "turns
+  back in 1 bar"; the tempo note announces each new tempo.
+- **Start tempo:** the tempo you pressed Start at comes back on Stop, and is what is saved. A
+  tempo you set by hand while it runs becomes the new start and the trainer steps on from it.
+  Pause keeps the tempo reached; Resume carries on from it with a fresh block of bars.
+  Choosing another song ends the run. A target that is not ahead of the start tempo does
+  nothing and the summary says why.
+- **Both cores:** `trainerNext` (web) and `TempoTrainer.next` (Swift) are the same pure step on
+  the current tempo. The web scheduler and `TransportController` apply steps with
+  `changingTempo` on the bar line before scheduling past it (earlier clicks never move) and end
+  a stop run exactly on its bar line (`trainerStopFrame`, `trainerTick`, a notice).

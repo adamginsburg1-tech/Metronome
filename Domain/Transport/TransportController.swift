@@ -31,6 +31,8 @@ public struct TransportSetup: Sendable, Hashable {
     public var gaps: GapPattern
     /// Where tempo changes land while playing (`.step` = "immediately", the default).
     public var tempoChangesLandOn: ChangeBoundary
+    /// Steps the tempo every few bars (D-048). The tempo above is where a run starts.
+    public var trainer: TempoTrainer?
 
     public init(
         pattern: ClickPattern,
@@ -38,7 +40,8 @@ public struct TransportSetup: Sendable, Hashable {
         countInMode: CountInMode = .everyStart,
         countInBars: Int = 1,
         gaps: GapPattern = .off,
-        tempoChangesLandOn: ChangeBoundary = .step
+        tempoChangesLandOn: ChangeBoundary = .step,
+        trainer: TempoTrainer? = nil
     ) {
         self.pattern = pattern
         self.tempo = tempo
@@ -46,6 +49,7 @@ public struct TransportSetup: Sendable, Hashable {
         self.countInBars = min(2, max(1, countInBars))
         self.gaps = gaps
         self.tempoChangesLandOn = tempoChangesLandOn
+        self.trainer = trainer
     }
 
     /// First launch ever: 120 BPM, 4/4, no subdivision, 1-bar count-in (UX O-2).
@@ -92,6 +96,8 @@ public enum TransportNotice: Sendable, Hashable {
     case cantStart
     case timingHiccup(skipped: Int)
     case audioStopped
+    /// The tempo trainer reached its target and stopped on a bar line.
+    case trainerFinished(bpm: Rational, start: Rational)
 
     public var message: String {
         switch self {
@@ -109,7 +115,17 @@ public enum TransportNotice: Sendable, Hashable {
             "Timing hiccup: \(n) \(n == 1 ? "click was" : "clicks were") skipped. Close other apps if it happens again."
         case .audioStopped:
             "Click stopped. The sound stopped working. Press Start to try again."
+        case let .trainerFinished(bpm, start):
+            "Trainer finished at \(TransportNotice.bpmText(bpm)) BPM. Tempo back to \(TransportNotice.bpmText(start))."
         }
+    }
+
+    static func bpmText(_ bpm: Rational) -> String {
+        if bpm.isInteger { return String(bpm.numerator) }
+        let hundredths = (bpm * Rational(100)).roundedHalfUp
+        var text = "\(hundredths / 100).\(String(format: "%02d", Int(hundredths % 100)))"
+        while text.hasSuffix("0") { text.removeLast() }
+        return text
     }
 
     /// Non-blocking notices fade on their own (after about 5 s) and never replace a blocking one.
@@ -191,6 +207,24 @@ public struct TransportController: Sendable {
     private var hasStarted = false
     private var lastPlanBar: Int?
 
+    /// A change of tempo made by the trainer: from `frame` on, at `tempo`.
+    public struct TrainerChange: Sendable, Hashable {
+        public let bar: Int
+        public let frame: Int64
+        public let tempo: Tempo
+    }
+    private struct TrainerRun: Sendable {
+        var state: TempoTrainer.State
+        var nextBar: Int
+        var stopFrame: Int64?
+        var changes: [TrainerChange] = []
+    }
+    private var trainerRun: TrainerRun?
+    /// Tempo steps queued so far in this run (the audio layer reads the tempo from `tempo(atFrame:)`).
+    public var trainerChanges: [TrainerChange] { trainerRun?.changes ?? [] }
+    /// The bar line where a stop-at-target run ends, once known.
+    public var trainerStopFrame: Int64? { trainerRun?.stopFrame }
+
     public init(setup: TransportSetup = .firstLaunch, sampleRate: Int, startDelaySeconds: Double = 0.12) {
         self.setup = setup
         self.sampleRate = sampleRate
@@ -232,9 +266,13 @@ public struct TransportController: Sendable {
         case .firstStartOnly: (resuming || hasStarted) ? 0 : setup.countInBars
         }
         let start = now + startDelayFrames
+        // Resume carries on from the tempo the trainer had reached.
+        let carried = resuming ? trainerRun : nil
+        var startTempo = setup.tempo
+        if let carried, let resumed = try? Tempo(bpm: carried.state.bpm, beatUnit: setup.tempo.beatUnit) { startTempo = resumed }
         do {
             plan = try PlaybackPlan.click(
-                pattern: setup.pattern, tempo: setup.tempo, countInBars: bars,
+                pattern: setup.pattern, tempo: startTempo, countInBars: bars,
                 sampleRate: sampleRate, startFrame: start, gaps: setup.gaps
             )
         } catch {
@@ -252,6 +290,11 @@ public struct TransportController: Sendable {
             elapsedBefore = 0
         }
         hasStarted = true
+        if let trainer = setup.trainer, trainer.isAhead(of: setup.tempo.bpm) {
+            trainerRun = TrainerRun(state: carried?.state ?? TempoTrainer.State(bpm: setup.tempo.bpm), nextBar: trainer.everyBars)
+        } else {
+            trainerRun = nil
+        }
         state = bars > 0 ? .countIn : .playing
         return []
     }
@@ -288,6 +331,7 @@ public struct TransportController: Sendable {
             return []
         case .preparing, .countIn, .playing, .paused:
             endRun()
+            trainerRun = nil
             barOffset = 0
             elapsedBefore = 0
             notice = nil
@@ -346,6 +390,7 @@ public struct TransportController: Sendable {
     public mutating func audioStopped() -> [TransportEffect] {
         guard state.isActive else { return [] }
         endRun()
+        trainerRun = nil
         barOffset = 0
         elapsedBefore = 0
         notice = .audioStopped
@@ -406,7 +451,8 @@ public struct TransportController: Sendable {
     public mutating func schedule(through horizon: Int64) -> ClickBatch? {
         guard state.isRunning, let plan else { return nil }
         placePending()
-        let range = scheduledThrough..<max(scheduledThrough, horizon)
+        let end = advanceTrainer(through: max(scheduledThrough, horizon))
+        let range = scheduledThrough..<max(scheduledThrough, end)
         let clicks = (self.plan ?? plan).events(in: range)
         scheduledThrough = range.upperBound
         return ClickBatch(generation: generation, frames: range, clicks: clicks)
@@ -433,6 +479,48 @@ public struct TransportController: Sendable {
             planBar: bar,
             elapsedFrames: elapsedBefore + musicFrames(until: now)
         )
+    }
+
+    // MARK: Tempo trainer
+
+    /// The tempo sounding at `frame`: the one the run started with, or the latest trainer step.
+    public func tempo(atFrame frame: Int64) -> Tempo {
+        trainerRun?.changes.last { $0.frame <= frame }?.tempo ?? setup.tempo
+    }
+
+    /// Queue the tempo steps that start before `horizon`; returns where scheduling may go
+    /// (earlier than `horizon` when a stop-at-target run ends on a bar line before it).
+    private mutating func advanceTrainer(through horizon: Int64) -> Int64 {
+        guard var run = trainerRun, let trainer = setup.trainer, trainer.isAhead(of: setup.tempo.bpm) else { return horizon }
+        defer { trainerRun = run }
+        for _ in 0..<64 {
+            if let stop = run.stopFrame { return min(horizon, stop) }
+            guard let current = plan, let at = current.startFrame(ofBar: run.nextBar), at < horizon else { break }
+            let step = trainer.next(from: run.state, base: setup.tempo.bpm)
+            if step.stop {
+                run.stopFrame = at
+                return min(horizon, at)
+            }
+            if step.state.bpm != run.state.bpm, let unit = current.segments.last?.tempo.beatUnit,
+               let tempo = try? Tempo(bpm: step.state.bpm, beatUnit: unit),
+               let changed = try? current.changingTempo(to: tempo, fromBar: run.nextBar) {
+                plan = changed
+                run.changes.append(TrainerChange(bar: run.nextBar, frame: at, tempo: tempo))
+            }
+            run.state = step.state
+            run.nextBar += trainer.everyBars
+        }
+        return run.stopFrame.map { min(horizon, $0) } ?? horizon
+    }
+
+    /// Call as the clock advances: ends a stop-at-target run on its bar line.
+    @discardableResult
+    public mutating func trainerTick(atFrame now: Int64) -> [TransportEffect] {
+        guard state.isRunning, let run = trainerRun, let stop = run.stopFrame, now >= stop else { return [] }
+        let reached = run.state.bpm
+        let effects = self.stop()
+        notice = .trainerFinished(bpm: reached, start: setup.tempo.bpm)
+        return effects
     }
 
     // MARK: Pedals
@@ -479,6 +567,7 @@ public struct TransportController: Sendable {
     /// Put the pending change on the timeline at the first allowed point not yet scheduled.
     private mutating func placePending() {
         guard let change = pending, let plan else { return }
+        if let tempo = change.tempo, trainerRun != nil { trainerRun?.state.bpm = tempo.bpm } // the trainer steps on from here
         let transform: (inout PlaybackSegment) -> Void = { segment in
             if let tempo = change.tempo { segment.tempo = tempo }
             if let pattern = change.pattern, segment.role == .music { segment.pattern = pattern }
