@@ -130,6 +130,58 @@
     return { bpm: (back - cfg.base) * f < 0 ? cfg.base : back, dir: -1, stop: false, held: false };
   }
 
+  /**
+   * A song form (D-050): sections played one after the other, each with its own bars, tempo,
+   * meter and subdivision. A section with `bpmEnd` ramps its tempo (accelerando or ritardando)
+   * from `bpm` on its first beat to `bpmEnd` on its last, in a step every beat.
+   *   section: { bars, bpm, bpmEnd?, meter (from makeMeter), subdivision?, accents? }
+   * Returns finite "music" segments; each section starts on a bar line.
+   */
+  function formSegments(sections, { swing = 50 } = {}) {
+    const out = [];
+    for (const sec of sections) {
+      if (!Number.isInteger(sec.bars) || sec.bars < 1) throw new TimingError(`a section needs at least one bar, got ${sec.bars}`);
+      const pattern = makePattern({ meter: sec.meter, subdivision: sec.subdivision || 1, accents: sec.accents, swing });
+      const unit = sec.meter.defaultBeatUnit;
+      const ramps = sec.bpmEnd !== undefined && sec.bpmEnd !== null && sec.bpmEnd !== sec.bpm;
+      if (!ramps) { out.push(makeSegment({ pattern, tempo: makeTempo(sec.bpm, unit), bars: sec.bars })); continue; }
+      const beatsPerBar = Math.round((sec.meter.num * sec.meter.unitWhole) / unit);
+      const perBeat = pattern.eventsPerBar / beatsPerBar;
+      const beats = sec.bars * beatsPerBar;
+      let run = null;
+      const flush = () => { if (run) out.push(makeSegment({ pattern, tempo: makeTempo(run.bpm, unit), events: run.events })); };
+      for (let i = 0; i < beats; i++) {
+        const bpm = beats === 1 ? sec.bpm : Math.round((sec.bpm + ((sec.bpmEnd - sec.bpm) * i) / (beats - 1)) * 100) / 100;
+        if (run && run.bpm === bpm) run.events += perBeat;
+        else { flush(); run = { bpm, events: perBeat }; }
+      }
+      flush();
+    }
+    return out;
+  }
+
+  /** First bar (0-based, music bars) of each section. */
+  function formStarts(sections) {
+    const starts = [];
+    let bar = 0;
+    for (const sec of sections) { starts.push(bar); bar += sec.bars; }
+    return starts;
+  }
+
+  /** Count-in (in the first section's meter and tempo) followed by every section; finite. */
+  function formPlan(sections, { swing = 50, countInBars = 0, startTime = 0, gaps } = {}) {
+    if (!sections.length) throw new TimingError("a song form needs at least one section");
+    const segments = [];
+    const first = sections[0];
+    if (countInBars > 0) {
+      segments.push(makeSegment({
+        pattern: makePattern({ meter: first.meter, subdivision: 1 }), tempo: makeTempo(first.bpm, first.meter.defaultBeatUnit), bars: countInBars, role: "countIn",
+      }));
+    }
+    segments.push(...formSegments(sections, { swing }));
+    return new PlaybackPlan(segments, startTime, { gaps });
+  }
+
   function defaultAccents(meter) {
     const map = Array(meter.num).fill(LEVEL.normal);
     if (meter.grouping.some((g) => g > 1)) for (const s of meter.groupStarts) map[s] = LEVEL.group;
@@ -543,5 +595,5 @@
     return k;
   }
 
-  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultGrouping, customMeterId, parseCustomMeterId, groupingSuggestions, trainerNext, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
+  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultGrouping, customMeterId, parseCustomMeterId, groupingSuggestions, trainerNext, formSegments, formStarts, formPlan, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
 });

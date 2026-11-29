@@ -49,6 +49,7 @@ Exit gate: real iPad emits a stable 4/4 click; design direction chosen.
   night readability and contrast
 - ☑ Carry the Command Center look into the Practice screens (D-043)
 
+- ☑ Songs with sections and tempo ramps, setlist play (stop / next ready / play next) in the web test and Swift transport (D-050). Native song-form editor, repeat counts and a tempo-scale control are open
 - ☑ Backup and restore of songs, settings, charts and sounds (web test, D-049). Native: iCloud / Files integration
 - ☑ Bar-based tempo trainer: web test and Swift transport (D-048). Section-by-section tempo maps inside a song are open
 - ☑ Cross rhythm / polyrhythm layer: web test and both cores (D-047). Own ratios per layer, three or more layers and per-note patterns are open

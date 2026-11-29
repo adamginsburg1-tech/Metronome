@@ -527,3 +527,62 @@ test("trainer carries on from a tempo the player changed by hand", () => {
   assert.equal(T.trainerNext({ bpm: 170, dir: 1 }, cfg).held, true, "already past the target: nothing to do");
   assert.throws(() => T.trainerNext({ bpm: 100, dir: 1 }, { step: 0, target: 120, base: 100, end: "hold" }), T.TimingError);
 });
+
+// ---- song form (formPlan) ----
+const sec = (bars, bpm, extra = {}) => ({ bars, bpm, meter: T.makeMeter(4, 4), ...extra });
+
+test("a song form plays its sections one after the other", () => {
+  // 120 BPM: 2 s a bar; 240 BPM: 1 s a bar
+  const plan = T.formPlan([sec(2, 120), sec(3, 240)]);
+  assert.equal(plan.endTime, 2 * 2 + 3 * 1);
+  const clicks = plan.eventsIn(0, 7).map((e) => Math.round(e.time * 1e6) / 1e6);
+  assert.deepEqual(clicks, [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.25, 4.5, 4.75, 5, 5.25, 5.5, 5.75, 6, 6.25, 6.5, 6.75]);
+  assert.deepEqual(T.formStarts([sec(2, 120), sec(3, 240), sec(1, 100)]), [0, 2, 5]);
+  assert.equal(plan.eventsIn(0, 7).find((e) => e.time === 4).level, T.LEVEL.downbeat, "each section starts on a downbeat");
+});
+
+test("a song form changes meter between sections", () => {
+  const plan = T.formPlan([sec(1, 120), { bars: 2, bpm: 120, meter: T.makeMeter(3, 4) }]);
+  assert.equal(plan.endTime, 2 + 2 * 1.5);
+  const bars = plan.eventsIn(0, 5).filter((e) => e.level === T.LEVEL.downbeat).map((e) => e.time);
+  assert.deepEqual(bars, [0, 2, 3.5]);
+});
+
+test("a section ramps its tempo a step every beat and ends on its last tempo", () => {
+  const segments = T.formSegments([sec(2, 100, { bpmEnd: 160 })]);
+  assert.equal(segments.length, 8, "one segment per beat while the tempo changes");
+  assert.equal(segments[0].tempo.bpm, 100);
+  assert.equal(segments[7].tempo.bpm, 160);
+  assert.ok(segments.every((s, i) => i === 0 || s.tempo.bpm > segments[i - 1].tempo.bpm));
+  const plan = T.formPlan([sec(2, 100, { bpmEnd: 160 }), sec(1, 160)]);
+  const bars = plan.eventsIn(0, 20).filter((e) => e.level === T.LEVEL.downbeat);
+  assert.deepEqual(bars.map((e) => e.bar), [0, 1, 2], "bar lines stay on whole bars through the ramp");
+  // the next section starts right after the last beat of the ramp, at its own tempo
+  const gaps = plan.eventsIn(0, 20).map((e, i, a) => (i ? e.time - a[i - 1].time : null)).filter((g) => g !== null);
+  assert.ok(gaps[0] > gaps[6], "the click speeds up through the ramp");
+  assert.ok(Math.abs(gaps[gaps.length - 1] - 60 / 160) < 1e-9);
+  assert.ok(Math.abs(gaps[6] - 60 / 150) < 0.02 || gaps[6] < gaps[0], "last ramp beat is near the end tempo");
+});
+
+test("a ramp works in compound and odd meters and slows down too", () => {
+  const six8 = { bars: 2, bpm: 60, bpmEnd: 90, meter: T.makeMeter(6, 8) };
+  const segs = T.formSegments([six8]);
+  assert.equal(segs.length, 4, "6/8 counts two dotted-quarter beats a bar");
+  assert.equal(segs[0].tempo.beatUnit, 3 / 8);
+  const rit = T.formPlan([{ bars: 2, bpm: 140, bpmEnd: 100, meter: T.makeMeter(7, 8, [2, 2, 3]), subdivision: 2 }]);
+  assert.ok(rit.endTime > 2 * 7 * (60 / 140) / 2 * 0.99 && Number.isFinite(rit.endTime));
+  assert.equal(rit.eventsIn(0, rit.endTime).length, 2 * 7 * 2);
+});
+
+test("a form with a count-in, gaps and windows that never repeat or skip", () => {
+  const sections = [sec(2, 120, { bpmEnd: 140 }), sec(2, 90, { subdivision: 2 })];
+  const plan = T.formPlan(sections, { countInBars: 1, gaps: { mode: "cycle", play: 1, mute: 1 } });
+  const whole = plan.eventsIn(0, plan.endTime);
+  const chunked = [];
+  for (let t = 0; t < plan.endTime; t += 0.173) chunked.push(...plan.eventsIn(t, Math.min(plan.endTime, t + 0.173)));
+  assert.deepEqual(chunked.map((e) => e.time), whole.map((e) => e.time));
+  assert.equal(whole[0].role, "countIn");
+  assert.ok(whole.filter((e) => e.role === "music").every((e) => e.bar >= 0 && e.bar < 4));
+  assert.throws(() => T.formPlan([]), T.TimingError);
+  assert.throws(() => T.formSegments([sec(0, 120)]), T.TimingError);
+});

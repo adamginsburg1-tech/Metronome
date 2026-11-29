@@ -495,3 +495,20 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
 - **Backup in the artifact viewer (simulated `window.claude.use("downloads")`):** the file goes
   through the viewer's save with the right name and valid JSON; declining shows "Not saved…";
   with no `window.claude` the ordinary download still works. Not checked in the real viewer.
+
+## Song form and setlist play (D-050)
+- **Node:** 69 tests pass (5 new: sections in order with exact times; a meter change between
+  sections; a ramp steps every beat, ends on its last tempo and keeps bar lines on whole bars;
+  compound and odd meters and a ritardando; count-in plus gaps with windows that never repeat or skip).
+- **Swift:** 113 tests, 0 failures, no warnings (9 new: the same cases in frames at 48 kHz, a plan from
+  a later section, and the controller: the song ends on its last bar with a notice, tempo and
+  pattern changes are ignored, Resume starts at the section that was playing).
+- **Audio engine (browser, start times captured from Web Audio):** a three-section song (4 beats at
+  240; an 8-beat ramp 240 → 300; 3 beats of 3/4 at 180) gave gaps 0.250 s × 5, 0.241 … 0.200 s
+  (the ramp), then 0.333 s × 2; it stopped by itself and put the tempo back to 120.
+- **Browser:** editor (rename, bars and tempos by number pad, ramp, meter picker, move, duplicate,
+  two-tap delete, 24-letter names, locked while playing); the big tempo, meter and status line follow
+  the sections; tempo keys explain themselves while a form is on; the three "when a song ends" modes
+  (stop; next ready with its tempo loaded; play next, which rolled Song A → Song B → a plain click);
+  pause and resume in section two; survives reload and the backup; axe 0 violations with the editor
+  open; fits at iPad, iPhone portrait and landscape.

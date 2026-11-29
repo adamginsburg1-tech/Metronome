@@ -55,6 +55,7 @@
       </div>
       <div class="poly-row" id="poly-row" role="img" aria-label="Cross rhythm" hidden></div>
       <p class="trainer-status" id="trainer-status" hidden></p>
+      <p class="form-status" id="form-status" hidden></p>
       <p class="gap-status" id="gap-status" hidden>Silent bar · keep going</p>
       <p class="hint">Tap a beat to change its accent: strong, group, normal, silent.</p>
     </section>
@@ -72,6 +73,11 @@
         <legend>Cross rhythm</legend>
         <div class="chips" id="poly-chips"></div>
         <p class="hint" id="poly-summary">Off</p>
+      </fieldset>
+      <fieldset class="field" id="form-field">
+        <legend>Song form</legend>
+        <div class="chips" id="form-chips"></div>
+        <p class="hint" id="form-summary">Off</p>
       </fieldset>
       <fieldset class="field" id="trainer-field">
         <legend>Tempo trainer</legend>
@@ -427,6 +433,30 @@
     <p class="hint" id="te-status" role="status" aria-live="polite"></p>
   </section>
 
+  <!-- Song sections: bars, tempo (or a ramp), meter and subdivision for each part of a song. -->
+  <section class="popover form-editor" id="form-editor" role="dialog" aria-modal="false" aria-labelledby="fe-title" hidden>
+    <div class="popover-head">
+      <h2 id="fe-title" tabindex="-1">Song sections</h2>
+      <button type="button" class="btn primary" id="fe-done">Done</button>
+    </div>
+    <div class="me-readout" aria-live="polite">
+      <strong id="fe-readout">1</strong>
+      <span id="fe-readout-sub">section</span>
+    </div>
+    <label class="toggle"><input type="checkbox" id="fe-on"> Play this song from its sections</label>
+    <ol class="fe-list" id="fe-list" aria-label="Sections, in the order they play"></ol>
+    <div class="popover-actions">
+      <button type="button" class="btn" id="fe-add">Add section</button>
+      <button type="button" class="btn" id="fe-from-setup">Add from current setup</button>
+    </div>
+    <fieldset class="field">
+      <legend>When the song ends</legend>
+      <div class="chips" id="fe-end-chips"></div>
+    </fieldset>
+    <p class="hint">Sections play from the first bar after the count-in. A "ramp to" tempo speeds up or slows down a step every beat, reaching it on the section's last beat. The tempo and meter on the main screen follow the sections while the song plays.</p>
+    <p class="hint" id="fe-status" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>
@@ -480,6 +510,17 @@
           <div class="chips" id="trainer-chips-sheet"></div>
           <p class="hint" id="trainer-summary-sheet">Off</p>
           <p class="hint">Speeds up or slows down by a set amount every few bars, always on a bar line, and puts the tempo back when you stop.</p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Song form</legend>
+          <div class="chips" id="form-chips-sheet"></div>
+          <p class="hint" id="form-summary-sheet">Off</p>
+          <p class="hint">Play a song from sections: each with its own bars, tempo (or a ramp between two tempos) and meter.</p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>When a song ends</legend>
+          <div class="chips" id="songend-chips-sheet"></div>
+          <p class="hint">Applies to songs played from sections. "Play next song" counts it in and starts it at once.</p>
         </fieldset>
         <fieldset class="field">
           <legend>Gap click</legend>

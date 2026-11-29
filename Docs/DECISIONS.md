@@ -517,3 +517,32 @@ The format carries a version so later versions can read older files.
   goes through the viewer's own `downloads` save (declared when publishing), which asks the
   viewer to confirm; elsewhere (Home Screen build, a browser tab) it is an ordinary download.
   Declining says "Not saved" and is not an error.
+
+## D-050 — Songs with sections, and setlist play
+A song can be played from a **form**: a list of sections, each with a name, bars (1–256), tempo,
+an optional **ramp to** a second tempo, meter and subdivision (up to 32 sections).
+- **Editing:** Click engine and Settings › Click get a Song form row (Off, On, Edit sections…).
+  The editor lists the sections (rename, bars and tempos on the number pad, meter and subdivision
+  pickers, move up/down, duplicate, two-tap delete) with the total bars and time; "Add section"
+  copies the last one, "Add from current setup" starts from the main screen's tempo and meter.
+  Frozen while the click plays.
+- **Playing:** the count-in uses the first section's meter and tempo, then the sections run
+  in order from the first bar. A ramp changes the tempo a step every beat, from its start tempo on
+  the first beat to its end tempo on the last (next section then starts at its own tempo). The big
+  tempo, the meter and the beat row follow the section being heard; a line under the beat pads reads
+  "Verse · bar 3 of 8 · next: Chorus"; the tempo note announces each new section.
+- **While a form is on** the sections set tempo and meter: the tempo keys, tap and arrow keys, the
+  meter and subdivision chips and beat accents say so instead of changing things. The tempo trainer
+  and Practice step aside. Gap click, swing, cross rhythm and grooves work as usual.
+- **Pause and Resume:** Resume starts at the beginning of the section that was playing (with a
+  count-in if set); bar numbers stay the song's.
+- **When a song ends** (Settings › Click, or the editor): **Stop** (default), **Next song ready**
+  (loads the next song in the setlist and waits) or **Play next song** (loads it and starts it with
+  its count-in; a song without sections is a plain click and plays on). The end of the setlist stops.
+  Choosing another song while one plays ends the run.
+- Saved with songs (`formOn`, `formSections`); the setlist shows "· 3 sections"; the start tempo is
+  restored on Stop like the tempo trainer's.
+- **Both cores:** `formSegments` / `formStarts` / `formPlan` (web) and `SongForm` / `FormSection`
+  (Swift) build the same segments; `TransportController` plays a form, ends the song on its last bar
+  (`songEndFrame`, `songTick`), reports the section and tempo being played, ignores tempo and pattern
+  changes, and resumes from the section.

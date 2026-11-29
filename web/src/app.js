@@ -69,6 +69,8 @@
     return builtin ? builtin.id : T.customMeterId(num, den, grouping);
   }
   const USER_METER_MAX = 12;
+  const FORM_MAX_SECTIONS = 32;
+  const FORM_MAX_BARS = 256;
   const SUBDIVISIONS = [1, 2, 3, 4, 5, 6, 7];
   const COUNT_IN_MODES = [{ id: "every", label: "Every start" }, { id: "first", label: "First start only" }, { id: "off", label: "Off" }];
   const COUNT_IN_BARS = [1, 2];
@@ -141,12 +143,12 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         // While the trainer is running the tempo moves; what is kept is the one it started from.
-        bpm: eng.trainer ? eng.trainer.base : settings.bpm, meterId: settings.meterId, accents: settings.accents, subdivision: settings.subdivision,
+        bpm: eng.trainer ? eng.trainer.base : eng.form ? eng.form.base : settings.bpm, meterId: settings.meterId, accents: settings.accents, subdivision: settings.subdivision,
         countInMode: settings.countInMode, countInBars: settings.countInBars, tempoChange: settings.tempoChange, tempoChangeV: 2, sound: settings.sound, volume: settings.volume,
         accentStyle: settings.accentStyle, countInSound: settings.countInSound, subVolume: settings.subVolume,
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
-        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup,
+        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup, formOn: settings.formOn, formSections: settings.formSections, songEnd: settings.songEnd,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
@@ -188,6 +190,10 @@
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
     lastBackup: typeof stored.lastBackup === "string" ? stored.lastBackup : null,
+    // Song form (D-050): sections with their own bars, tempo and meter, played one after the other.
+    formOn: stored.formOn === true,
+    formSections: cleanSections(stored.formSections),
+    songEnd: ["stop", "wait", "next"].includes(stored.songEnd) ? stored.songEnd : "stop",
     // Tempo trainer (D-048): every `trainerEvery` bars the tempo moves `trainerAmount` BPM up or down toward `trainerTarget`.
     trainerOn: stored.trainerOn === true,
     trainerEvery: Number.isInteger(stored.trainerEvery) && stored.trainerEvery >= 1 && stored.trainerEvery <= 64 ? stored.trainerEvery : 4,
@@ -250,7 +256,7 @@
   // Notes per preset ("song"), kept apart from the preset values so editing them
   // never marks a preset as edited.
   const presetNotes = stored.presetNotes && typeof stored.presetNotes === "object" ? stored.presetNotes : {};
-  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix", "polyOn", "polyNotes", "polyBeats", "polySound", "trainerOn", "trainerEvery", "trainerAmount", "trainerUp", "trainerTarget", "trainerEnd"];
+  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix", "polyOn", "polyNotes", "polyBeats", "polySound", "trainerOn", "trainerEvery", "trainerAmount", "trainerUp", "trainerTarget", "trainerEnd", "formOn", "formSections"];
   const presets = Array.isArray(stored.presets) ? stored.presets : [
     { id: "p-quick", name: "Quick Click", bpm: 120, meterId: "4/4", accents: null, subdivision: 1, sound: "wood", countInMode: "every", countInBars: 1 },
     { id: "p-pedal", name: "Double pedal eighths", bpm: 130, meterId: "4/4", accents: null, subdivision: 2, sound: "wood", countInMode: "every", countInBars: 1 },
@@ -267,7 +273,7 @@
     soundingPattern: null, catchingUp: false,
     worker: null, fallbackTimer: null, lastTick: 0,
     wakeLock: null, runStartPerf: 0, hiddenAt: null, missedAtHide: 0,
-    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null, trainer: null,
+    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null, trainer: null, form: null,
     clockRef: null, currentUnit: -1, currentRole: null, currentBar: null, countInBars: 0,
   };
   const stats = freshStats();
@@ -517,10 +523,12 @@
       if (eng.ctx.state !== "running") throw new Error(`audio is ${eng.ctx.state}`);
       const practice = settings.workspace === "practice";
       if (practice && !isResume) beginRoutine();
-      const pattern = practice ? routinePattern(rt.stages[rt.resumeStage].sub) : currentPattern();
-      const tempo = practice ? routineTempo(rt.stages[rt.resumeStage].bpm) : currentTempo();
+      const form = !practice && formActive() ? formStart(isResume) : (eng.form = null);
+      const pattern = practice ? routinePattern(rt.stages[rt.resumeStage].sub) : form ? form.pattern : currentPattern();
+      const tempo = practice ? routineTempo(rt.stages[rt.resumeStage].bpm) : form ? form.tempo : currentTempo();
       const countIn = practice ? 1 : countInFor(isResume);
       if (practice) buildRoutinePlan(rt.resumeStage, eng.ctx.currentTime + START_DELAY);
+      else if (form) { eng.plan = form.build(countIn, eng.ctx.currentTime + START_DELAY); eng.form.endTime = eng.plan.endTime; }
       else eng.plan = T.PlaybackPlan.click({ pattern, tempo, countInBars: countIn, startTime: eng.ctx.currentTime + START_DELAY, gaps: currentGaps() });
       eng.scheduledUntil = eng.plan.startTime;
       eng.visual = [];
@@ -533,6 +541,7 @@
       eng.queued = null;
       eng.nowNote = null;
       if (!isResume) { eng.barOffset = 0; eng.elapsedBefore = 0; }
+      if (eng.form) eng.barOffset = eng.form.allStarts[eng.form.from]; // bar numbers are the song's, also after Resume
       eng.runStartPerf = performance.now();
       eng.lastTick = performance.now();
       eng.clockRef = null;
@@ -582,8 +591,9 @@
   function pause() {
     if (!isRunning()) return;
     if (rt.active && rt.current) rt.resumeStage = rt.current.stage;
-    // Resume continues from the next bar number.
-    if (eng.currentBar !== null && eng.currentBar >= 0) eng.barOffset += eng.currentBar + 1;
+    // Resume continues from the next bar number. A song form resumes from the start of the section it was in.
+    if (eng.form) eng.form.resumeFrom = formSectionAt(eng.currentBar);
+    else if (eng.currentBar !== null && eng.currentBar >= 0) eng.barOffset += eng.currentBar + 1;
     silence();
     setStatus("paused");
     log(`Pause at bar ${eng.barOffset}`);
@@ -607,6 +617,7 @@
     silence();
     stopSilentTrack();
     endTrainer();
+    endForm();
     if (rt.active) endRoutine();
     if (reason) {
       stats.interruptions++;
@@ -752,7 +763,7 @@
 
   /** kind: "tempo" or "pattern". A pattern change carries the tempo too (meter can change the beat unit). */
   function queueChange(kind) {
-    if (!isRunning() || rt.active) return;
+    if (!isRunning() || rt.active || eng.form) return;
     const prev = eng.pending || {};
     const pattern = kind === "pattern" ? currentPattern() : prev.pattern;
     const tempo = currentTempo();
@@ -997,6 +1008,7 @@
         const t = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
         if ($("cc-length").textContent !== t) $("cc-length").textContent = t;
       }
+      if (eng.form && formFrame(t, latest)) { requestAnimationFrame(frame); return; }
       if (eng.trainer) trainerFrame(t);
       let crossNote = null;
       while (eng.polyVisual.length && eng.polyVisual[0].time <= t) crossNote = eng.polyVisual.shift();
@@ -1124,6 +1136,7 @@
   function renderSetup() {
     chip(["meter-chips", "meter-chips-sheet"], meterChoices(settings.meterId, true), (m) => m.id === settings.meterId, (m) => {
       if (m.id === CUSTOM_CHIP_ID) { openMeterEditor(); return; }
+      if (formActive()) { formLockedToast(); return; }
       if (m.id === settings.meterId) return;
       settings.meterId = m.id;
       settings.accents = null;
@@ -1131,6 +1144,7 @@
     });
     const subNames = { 1: "off", 2: "÷2", 3: "÷3", 4: "÷4", 5: "÷5", 6: "÷6", 7: "÷7" };
     chip(["sub-chips", "sub-chips-sheet", "me-sub-chips"], SUBDIVISIONS.map((n) => ({ id: n, label: n === 1 ? "Off" : subNames[n], spoken: n === 1 ? "No subdivision" : `Subdivide by ${n}` })), (s) => s.id === settings.subdivision, (s) => {
+      if (formActive()) { formLockedToast(); return; }
       settings.subdivision = s.id; queueChange("pattern"); renderBeats();
     });
     const pickSwing = (x) => {
@@ -1143,6 +1157,7 @@
     renderMeterEditor();
     renderPoly();
     renderTrainer();
+    renderForm();
     const applies = swingApplies();
     $("swing-field").hidden = !applies;
     $("swing-note-sheet").textContent = applies
@@ -1304,6 +1319,7 @@
 
   // ---------- controls ----------
   function setBpm(v) {
+    if (formActive()) { showToast("The song's sections set the tempo. Edit the sections to change it."); renderTempo(); return; }
     const next = clampBpm(v);
     if (next === settings.bpm) { renderTempo(); return; }
     settings.bpm = next;
@@ -1476,6 +1492,7 @@
   function onBeatTap(e) {
     const dot = e.target.closest(".beat");
     if (!dot || dot.disabled) return;
+    if (eng.form) return; // a song form plays its own accents
     const meter = currentMeter();
     const accents = currentAccents(meter).slice();
     const unit = Number(dot.dataset.unit);
@@ -2086,7 +2103,7 @@
     return `${unit} + ${finer || tuplet || `÷${sub}`}`;
   }
   function renderLcd() {
-    const pattern = currentPattern();
+    const pattern = eng.form && eng.soundingPattern ? eng.soundingPattern : currentPattern(); // the section being played
     const meter = pattern.meter;
     const grouping = meter.grouping.some((g) => g > 1) && !meter.compound ? ` (${meter.grouping.join("+")})` : "";
     $("lcd-meter").textContent = `${meter.num}/${meter.den}${grouping} time`;
@@ -2098,7 +2115,7 @@
       idle: "Ready at bar 1",
       countIn: "Count-in",
       playing: bar ? `Playing · bar ${bar}` : "Playing",
-      paused: `Paused · resumes at bar ${eng.barOffset + 1}`,
+      paused: eng.form && eng.form.sections[eng.form.resumeFrom] ? `Paused · resumes in ${eng.form.sections[eng.form.resumeFrom].name}` : `Paused · resumes at bar ${eng.barOffset + 1}`,
       interrupted: "Stopped by the system",
     }[eng.status];
     $("status-meta").textContent = `${eng.ctx ? eng.ctx.sampleRate / 1000 + " kHz" : "Audio off"} · Web Audio clock · settings saved on this device`;
@@ -2150,7 +2167,7 @@
   const snapshot = () => Object.fromEntries(PRESET_FIELDS.map((k) => [k, settings[k] === undefined || settings[k] === null ? null : JSON.parse(JSON.stringify(settings[k]))]));
   // Presets saved before a field existed get its default (gaps off); the random
   // pattern number only matters when the preset has one.
-  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false, polyOn: false, polyNotes: 3, polyBeats: 4, polySound: "agogo", trainerOn: false, trainerEvery: 4, trainerAmount: 4, trainerUp: true, trainerTarget: 160, trainerEnd: "hold" };
+  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false, polyOn: false, polyNotes: 3, polyBeats: 4, polySound: "agogo", trainerOn: false, trainerEvery: 4, trainerAmount: 4, trainerUp: true, trainerTarget: 160, trainerEnd: "hold", formOn: false, formSections: [] };
   // A song saved before a mixer channel existed fills in that channel's default.
   const presetValue = (p, k) => (k === "mix" && p.mix ? cleanMix(p.mix) : p[k] !== undefined ? p[k] : PRESET_DEFAULTS[k]);
   const samePreset = (p) => PRESET_FIELDS.every((k) => presetValue(p, k) === undefined || JSON.stringify(presetValue(p, k) ?? null) === JSON.stringify(settings[k] ?? null));
@@ -2190,7 +2207,8 @@
   }
   function songMeta(p) {
     const m = findMeter(p.meterId);
-    return `${m ? (m.label || m.id) + (m.custom && m.note ? ` ${m.note}` : "") : p.meterId}`;
+    const sections = p.formOn && Array.isArray(p.formSections) ? p.formSections.length : 0;
+    return `${m ? (m.label || m.id) + (m.custom && m.note ? ` ${m.note}` : "") : p.meterId}${sections ? ` · ${sections} ${sections === 1 ? "section" : "sections"}` : ""}`;
   }
   function renderSetlist() {
     const list = $("cc-songs");
@@ -2333,6 +2351,7 @@
     $("presets-edit").textContent = presetUI.editing ? "Finish editing" : "Edit";
   }
   function loadPreset(p) {
+    if (eng.form && (isRunning() || eng.status === "paused")) stop(); // another song ends this run
     if (eng.trainer) { eng.trainer = null; setTrainerStatus(""); }
     for (const k of PRESET_FIELDS) {
       const v = presetValue(p, k);
@@ -2460,6 +2479,7 @@
     closePresets();
     closePolyEditor();
     closeTrainerEditor();
+    closeFormEditor();
     me.open = true;
     $("meter-editor").hidden = false;
     renderSetup();
@@ -2678,6 +2698,7 @@
     closePresets();
     closeMeterEditor();
     closeTrainerEditor();
+    closeFormEditor();
     if (!settings.polyOn) { settings.polyOn = true; onPolyChanged(); saveStore(); }
     pe.open = true;
     $("poly-editor").hidden = false;
@@ -2767,7 +2788,7 @@
   const trainerStep = () => (settings.trainerUp ? 1 : -1) * settings.trainerAmount;
   /** Settings the stepping logic needs, or null when the trainer is off or has nothing to do. */
   function trainerConfig(base = settings.bpm) {
-    if (!settings.trainerOn || settings.workspace === "practice" || rt.active) return null;
+    if (!settings.trainerOn || settings.workspace === "practice" || rt.active || formActive()) return null;
     const step = trainerStep();
     if ((settings.trainerTarget - base) * Math.sign(step) <= 0) return null; // the target must lie ahead of the start
     return { step, target: settings.trainerTarget, base, end: settings.trainerEnd };
@@ -2893,6 +2914,7 @@
     closePresets();
     closeMeterEditor();
     closePolyEditor();
+    closeFormEditor();
     if (!settings.trainerOn) { trainerEnable(); saveStore(); }
     te.open = true;
     $("trainer-editor").hidden = false;
@@ -2943,6 +2965,299 @@
     $(`te-${name}`).addEventListener("click", () => openKeypad({ title, value: settings[key], min: lo, max: hi, decimals: 0, unit: name === "target" ? "BPM" : "", anchor: $(`te-${name}`), onSet: (v) => teSet(key, v, lo, hi) }));
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && te.open && $("keypad").hidden) closeTrainerEditor(); });
+
+  // ---------- song form: sections and setlist play (D-050) ----------
+  // A song can be played from a list of sections, each with its own bars, tempo (optionally
+  // ramping to another tempo, a step every beat), meter and subdivision. The click follows the
+  // sections from the first bar to the last; the big tempo and the beat row follow along. When a
+  // song ends it stops, waits with the next song loaded, or rolls into the next song with its
+  // count-in. Not used in Practice.
+  const SONG_ENDS = [
+    { id: "stop", label: "Stop", spoken: "Stop when the song ends" },
+    { id: "wait", label: "Next song ready", spoken: "Load the next song and wait" },
+    { id: "next", label: "Play next song", spoken: "Play the next song with its count-in" },
+  ];
+  /** Saved or imported sections, made safe to play (also used while loading settings). */
+  function cleanSections(list) {
+    if (!Array.isArray(list)) return [];
+    const num = (v) => (Number.isFinite(v) && v >= 20 && v <= 300 ? Math.round(v * 100) / 100 : null);
+    return list.slice(0, FORM_MAX_SECTIONS).map((x, i) => {
+      if (!x || typeof x !== "object") return null;
+      const bars = Number.isInteger(x.bars) && x.bars >= 1 && x.bars <= FORM_MAX_BARS ? x.bars : null;
+      const bpm = num(x.bpm);
+      if (!bars || bpm === null) return null;
+      const bpmEnd = num(x.bpmEnd);
+      return {
+        name: typeof x.name === "string" && x.name.trim() ? x.name.trim().slice(0, 24) : `Section ${i + 1}`,
+        bars, bpm, bpmEnd: bpmEnd === null || bpmEnd === bpm ? null : bpmEnd,
+        meterId: findMeter(x.meterId) ? x.meterId : "4/4",
+        subdivision: SUBDIVISIONS.includes(x.subdivision) ? x.subdivision : 1,
+      };
+    }).filter(Boolean);
+  }
+  const formActive = () => settings.formOn && settings.formSections.length > 0 && settings.workspace !== "practice" && !rt.active;
+  const formLockedToast = () => showToast("A song form is on. Turn it off or edit the sections to change this.");
+  /** Sections as the timing core wants them. */
+  function toFormSections(list = settings.formSections) {
+    return list.map((x) => { const d = findMeter(x.meterId) || METERS[0]; return { bars: x.bars, bpm: x.bpm, bpmEnd: x.bpmEnd, meter: T.makeMeter(d.num, d.den, d.grouping), subdivision: x.subdivision }; });
+  }
+  function formDuration(list = settings.formSections) {
+    try { return list.length ? T.formPlan(toFormSections(list)).endTime : 0; } catch { return 0; }
+  }
+  /** Set up a run: from the top, or on Resume from the start of the section that was playing. */
+  function formStart(isResume) {
+    const prev = isResume ? eng.form : null;
+    const from = prev && prev.resumeFrom !== null ? prev.resumeFrom : 0;
+    const names = settings.formSections.slice(from);
+    const defs = toFormSections(names);
+    const first = defs[0];
+    eng.form = {
+      base: prev ? prev.base : settings.bpm, from, sections: settings.formSections.slice(), allStarts: T.formStarts(toFormSections()),
+      endTime: null, resumeFrom: null, lastSection: -1,
+    };
+    return {
+      pattern: T.makePattern({ meter: first.meter, subdivision: first.subdivision, swing: settings.swing }),
+      tempo: T.makeTempo(first.bpm, first.meter.defaultBeatUnit),
+      build: (countIn, startTime) => T.formPlan(defs, { swing: settings.swing, countInBars: countIn, startTime, gaps: currentGaps() }),
+    };
+  }
+  function formSectionAt(planBar) {
+    const f = eng.form;
+    if (!f || planBar === null || planBar < 0) return f ? f.from : 0;
+    const global = f.allStarts[f.from] + planBar;
+    let i = 0;
+    while (i + 1 < f.allStarts.length && f.allStarts[i + 1] <= global) i++;
+    return i;
+  }
+  function endForm() {
+    const f = eng.form;
+    eng.form = null;
+    if (f && settings.bpm !== f.base) { settings.bpm = f.base; renderTempo(); }
+    renderForm();
+  }
+  function setFormStatus(text) {
+    const el = $("form-status");
+    if (!el) return;
+    el.hidden = !text;
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function formIdleText() {
+    if (!formActive()) return "";
+    const n = settings.formSections.length, bars = settings.formSections.reduce((a, x) => a + x.bars, 0);
+    return `Song form · ${n} ${n === 1 ? "section" : "sections"} · ${bars} bars · ${fmtClock(formDuration())}`;
+  }
+  /** Every frame while a form plays: follow the tempo and section being heard, and end the song on time. */
+  function formFrame(audioTime, latest) {
+    const f = eng.form;
+    if (f.endTime !== null && audioTime >= f.endTime) { songFinished(); return true; }
+    if (latest && latest.role === "music") {
+      const seg = eng.plan.segments[latest.segment];
+      if (seg && seg.tempo.bpm !== settings.bpm) { settings.bpm = seg.tempo.bpm; renderTempo(); }
+    }
+    if (eng.currentBar === null) return false;
+    if (eng.currentBar < 0) { setFormStatus(`Song form · count-in, then ${f.sections[f.from].name}`); return false; }
+    const i = formSectionAt(eng.currentBar), sec = f.sections[i], next = f.sections[i + 1];
+    const k = f.allStarts[f.from] + eng.currentBar - f.allStarts[i];
+    setFormStatus(`${sec.name} · bar ${k + 1} of ${sec.bars}${next ? ` · next: ${next.name}` : " · last section"}`);
+    if (i !== f.lastSection) {
+      f.lastSection = i;
+      const d = findMeter(sec.meterId);
+      eng.nowNote = { text: `${sec.name}: ${fmtBpm(sec.bpm)}${sec.bpmEnd ? ` to ${fmtBpm(sec.bpmEnd)}` : ""} BPM, ${d.label}`, untilBar: eng.currentBar + 1 };
+      renderTempoNote();
+      renderLcd();
+    }
+    return false;
+  }
+  /** The song's last bar has sounded. */
+  function songFinished() {
+    const idx = presets.findIndex((p) => p.id === settings.presetId);
+    const next = idx >= 0 ? presets[idx + 1] : null;
+    if (settings.songEnd === "stop" || !next) {
+      stop();
+      showToast(settings.songEnd !== "stop" && !next ? "End of the setlist." : "Song finished.");
+    } else if (settings.songEnd === "wait") {
+      stop();
+      loadPreset(next);
+      showToast(`Next: ${next.name}. Press Play when you're ready.`);
+    } else {
+      // Roll into the next song: keep the audio session, load it, and start it with its count-in.
+      silence();
+      endForm();
+      setStatus("idle");
+      loadPreset(next);
+      showToast(`Next: ${next.name}`);
+      start();
+    }
+  }
+
+  // ---- chips and summary ----
+  function formSummaryText() {
+    if (!settings.formOn) return settings.formSections.length ? `Off · ${settings.formSections.length} ${settings.formSections.length === 1 ? "section" : "sections"} saved` : "Off";
+    if (!settings.formSections.length) return "No sections yet";
+    const parts = settings.formSections.slice(0, 4).map((x) => `${x.name} ${x.bars}`);
+    const more = settings.formSections.length > 4 ? ` … +${settings.formSections.length - 4}` : "";
+    return `${parts.join(" · ")}${more} — ${settings.formSections.reduce((a, x) => a + x.bars, 0)} bars, ${fmtClock(formDuration())}. The sections set the tempo and meter.`;
+  }
+  function formEnable() {
+    settings.formOn = true;
+    if (!settings.formSections.length) settings.formSections = [newSection(1)];
+  }
+  function newSection(n, from) {
+    const base = from || { bars: 8, bpm: settings.bpm, bpmEnd: null, meterId: settings.meterId, subdivision: settings.subdivision };
+    return { name: `Section ${n}`, bars: base.bars, bpm: base.bpm, bpmEnd: base.bpmEnd || null, meterId: base.meterId, subdivision: base.subdivision };
+  }
+  function renderForm() {
+    const items = [{ id: "off", label: "Off", spoken: "Song form off" }, { id: "on", label: "On", spoken: "Song form on" }, { id: "edit", label: "Edit sections…", spoken: "Edit the song's sections" }];
+    chip(["form-chips", "form-chips-sheet"], items, (x) => (x.id === "off" ? !settings.formOn : x.id === "on" && settings.formOn), (x) => {
+      if (x.id === "edit") { openFormEditor(); return; }
+      if (eng.form && x.id === "off") { showToast("Stop the song first."); return; }
+      if (x.id === "on") formEnable(); else settings.formOn = false;
+    });
+    chip(["songend-chips-sheet", "fe-end-chips"], SONG_ENDS, (x) => x.id === settings.songEnd, (x) => { settings.songEnd = x.id; });
+    for (const id of ["form-summary", "form-summary-sheet"]) { const el = $(id); if (el) el.textContent = formSummaryText(); }
+    if (!eng.form) setFormStatus(formIdleText());
+    renderFormEditor();
+  }
+
+  // ---- editor ----
+  const fe = { open: false, lastFocus: null, deleteArmed: -1, deleteTimer: null };
+  function openFormEditor() {
+    if (settings.workspace !== "click") return;
+    fe.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor();
+    if (!settings.formSections.length) settings.formSections = [newSection(1)];
+    fe.open = true;
+    fe.deleteArmed = -1;
+    $("form-editor").hidden = false;
+    renderSetup();
+    $("fe-title").focus({ preventScroll: true });
+  }
+  function closeFormEditor() {
+    if (!fe.open) return;
+    fe.open = false;
+    $("form-editor").hidden = true;
+    saveStore();
+    const back = fe.lastFocus && document.contains(fe.lastFocus) && fe.lastFocus.offsetParent ? fe.lastFocus
+      : [...document.querySelectorAll("#form-chips .chip, #form-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Edit"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  const fmtSection = (x) => `${x.name}, ${x.bars} ${x.bars === 1 ? "bar" : "bars"}, ${fmtBpm(x.bpm)}${x.bpmEnd ? ` to ${fmtBpm(x.bpmEnd)}` : ""} BPM`;
+  function renderFormEditor() {
+    if (!fe.open) return;
+    const locked = isRunning() || eng.status === "paused";
+    const list = settings.formSections;
+    const bars = list.reduce((a, x) => a + x.bars, 0);
+    $("fe-readout").textContent = String(list.length);
+    $("fe-readout-sub").textContent = `${list.length === 1 ? "section" : "sections"} · ${bars} bars · ${fmtClock(formDuration())}`;
+    $("fe-on").checked = settings.formOn;
+    $("fe-on").disabled = locked;
+    $("fe-add").disabled = locked || list.length >= FORM_MAX_SECTIONS;
+    $("fe-from-setup").disabled = locked || list.length >= FORM_MAX_SECTIONS;
+    $("fe-status").textContent = locked ? "Stop the click to edit the sections." : list.length >= FORM_MAX_SECTIONS ? `A song can have ${FORM_MAX_SECTIONS} sections.` : "";
+    // Rebuild the rows, keeping the focus where it was.
+    const active = document.activeElement && document.activeElement.closest && document.activeElement.closest("#fe-list") ? document.activeElement.dataset.k : null;
+    const ol = $("fe-list");
+    ol.textContent = "";
+    list.forEach((x, i) => {
+      const li = document.createElement("li");
+      li.className = "fe-sec";
+      li.setAttribute("aria-label", fmtSection(x));
+      const key = (f) => `${i}:${f}`;
+      const btn = (cls, text, label, field, onClick, extra = {}) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = cls; b.textContent = text; b.dataset.k = key(field);
+        if (label) b.setAttribute("aria-label", label);
+        b.disabled = locked || !!extra.disabled;
+        b.addEventListener("click", onClick);
+        return b;
+      };
+      const head = document.createElement("div");
+      head.className = "fe-head";
+      const num = document.createElement("span"); num.className = "fe-num"; num.textContent = String(i + 1); num.setAttribute("aria-hidden", "true");
+      const name = document.createElement("input");
+      name.type = "text"; name.className = "fe-name"; name.value = x.name; name.maxLength = 24; name.dataset.k = key("name");
+      name.setAttribute("aria-label", `Section ${i + 1} name`); name.disabled = locked; name.autocomplete = "off"; name.enterKeyHint = "done";
+      name.addEventListener("input", () => { x.name = name.value.trim() ? name.value.slice(0, 24) : x.name; li.setAttribute("aria-label", fmtSection(x)); saveStore(); $("fe-readout-sub").textContent = `${list.length === 1 ? "section" : "sections"} · ${bars} bars · ${fmtClock(formDuration())}`; for (const id of ["form-summary", "form-summary-sheet"]) { const el = $(id); if (el) el.textContent = formSummaryText(); } });
+      name.addEventListener("change", () => { if (!name.value.trim()) name.value = x.name; });
+      const tools = document.createElement("div");
+      tools.className = "fe-tools";
+      tools.append(
+        btn("btn small", "▲", `Move ${x.name} earlier`, "up", () => moveSection(i, -1), { disabled: i === 0 }),
+        btn("btn small", "▼", `Move ${x.name} later`, "down", () => moveSection(i, 1), { disabled: i === list.length - 1 }),
+        btn("btn small", "⧉", `Duplicate ${x.name}`, "dup", () => dupSection(i), { disabled: list.length >= FORM_MAX_SECTIONS }),
+        btn("btn small danger", fe.deleteArmed === i ? "Sure?" : "✕", fe.deleteArmed === i ? `Tap again to delete ${x.name}` : `Delete ${x.name}`, "del", () => deleteSection(i)),
+      );
+      head.append(num, name, tools);
+      const grid = document.createElement("div");
+      grid.className = "fe-grid";
+      const field = (label, control) => { const l = document.createElement("div"); l.className = "fe-field"; const t = document.createElement("span"); t.className = "cc-label"; t.textContent = label; l.append(t, control); return l; };
+      const num2 = (id, value, text, title, min, max, decimals, set) => btn("btn me-beats fe-num-btn", text, `${title} for ${x.name}: ${text}. Tap to type a number.`, id, () => openKeypad({ title: `${title}: ${x.name}`, value, min, max, decimals, unit: decimals ? "BPM" : "", anchor: li, onSet: set }));
+      grid.append(
+        field("Bars", num2("bars", x.bars, String(x.bars), "Bars", 1, FORM_MAX_BARS, 0, (v) => editSection(i, { bars: Math.round(v) }))),
+        field("Tempo", num2("bpm", x.bpm, fmtBpm(x.bpm), "Tempo", 20, 300, 2, (v) => editSection(i, { bpm: v }))),
+        field("Ramp to", num2("ramp", x.bpmEnd || x.bpm, x.bpmEnd ? fmtBpm(x.bpmEnd) : "—", "Ramp to tempo", 20, 300, 2, (v) => editSection(i, { bpmEnd: v }))),
+      );
+      const meter = document.createElement("select");
+      meter.className = "fe-select"; meter.dataset.k = key("meter"); meter.disabled = locked; meter.setAttribute("aria-label", `Meter for ${x.name}`);
+      for (const m of meterChoices(x.meterId)) { const o = document.createElement("option"); o.value = m.id; o.textContent = `${m.label}${m.note ? ` ${m.note}` : ""}`; o.selected = m.id === x.meterId; meter.append(o); }
+      meter.addEventListener("change", () => editSection(i, { meterId: meter.value }));
+      const sub = document.createElement("select");
+      sub.className = "fe-select"; sub.dataset.k = key("sub"); sub.disabled = locked; sub.setAttribute("aria-label", `Subdivision for ${x.name}`);
+      for (const n of SUBDIVISIONS) { const o = document.createElement("option"); o.value = String(n); o.textContent = n === 1 ? "Off" : `÷${n}`; o.selected = n === x.subdivision; sub.append(o); }
+      sub.addEventListener("change", () => editSection(i, { subdivision: Number(sub.value) }));
+      grid.append(field("Meter", meter), field("Subdivision", sub));
+      if (x.bpmEnd) grid.append(field("", btn("btn small", "No ramp", `Remove the ramp from ${x.name}`, "noramp", () => editSection(i, { bpmEnd: null }))));
+      li.append(head, grid);
+      ol.append(li);
+    });
+    if (active) { const again = ol.querySelector(`[data-k="${active}"]`); if (again && !again.disabled) again.focus({ preventScroll: true }); }
+  }
+  function editSection(i, patch) {
+    const x = settings.formSections[i];
+    if (!x) return;
+    settings.formSections[i] = cleanSections([{ ...x, ...patch }])[0] || x;
+    saveStore(); renderSetup();
+  }
+  function moveSection(i, d) {
+    const list = settings.formSections, j = i + d;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveStore(); renderSetup();
+  }
+  function dupSection(i) {
+    const list = settings.formSections;
+    if (list.length >= FORM_MAX_SECTIONS) return;
+    list.splice(i + 1, 0, { ...list[i] });
+    saveStore(); renderSetup();
+  }
+  function deleteSection(i) {
+    if (fe.deleteArmed !== i) {
+      fe.deleteArmed = i;
+      clearTimeout(fe.deleteTimer);
+      fe.deleteTimer = setTimeout(() => { fe.deleteArmed = -1; renderFormEditor(); }, 3000);
+      renderFormEditor();
+      return;
+    }
+    fe.deleteArmed = -1;
+    settings.formSections.splice(i, 1);
+    if (!settings.formSections.length) settings.formOn = false;
+    saveStore(); renderSetup();
+  }
+  $("fe-done").addEventListener("click", closeFormEditor);
+  $("fe-on").addEventListener("change", (e) => { if (e.target.checked) formEnable(); else settings.formOn = false; saveStore(); renderSetup(); });
+  $("fe-add").addEventListener("click", () => {
+    const list = settings.formSections;
+    list.push(newSection(list.length + 1, list.length ? { ...list[list.length - 1], bpmEnd: null } : undefined));
+    saveStore(); renderSetup();
+    const rows = $("fe-list").children; if (rows.length) rows[rows.length - 1].scrollIntoView({ block: "nearest" });
+  });
+  $("fe-from-setup").addEventListener("click", () => {
+    settings.formSections.push(newSection(settings.formSections.length + 1));
+    saveStore(); renderSetup();
+    const rows = $("fe-list").children; if (rows.length) rows[rows.length - 1].scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && fe.open && $("keypad").hidden) closeFormEditor(); });
 
   // Short confirmations (HIG › Feedback: confirm significant actions).
   let toastTimer = null;
