@@ -534,3 +534,16 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
 - **Not tested:** a real microphone and drum (input delay, noise, other sounds); Safari's
   AudioWorklet and play-and-record behaviour; Bluetooth; the claude.ai preview (which may forbid
   the microphone).
+
+## Practice progress (D-052)
+- **Node:** 101 tests pass (9 new in `progress.test.js`: local day keys across month and year ends;
+  daylight-saving changes (40 distinct days, no skip or repeat); accumulating seconds and keeping the
+  newest days; the last-N-days window with zeros; 7-day totals against the 7 before; streaks (current
+  to today or yesterday, a gap breaks it, best kept, under a minute does not count, across a year end);
+  clean-tempo series and summary; timing series; minutes in words).
+- **Browser:** seeded 14 days of practice, five routine sessions and six timing runs: headline
+  "2 h 45 min of 180 min goal (92%) · 3-day streak", 14 bars, the week's days in words, clean tempo
+  135 → 148 BPM (+13) with a routine picker, timing spread ±16 ms; goal chips change and persist; a
+  real run credited 4.2 s on a 4.2 s run and 6.3 s after pause, resume and stop; opens from Practice
+  and from Settings › Data; the empty state shows hints; axe 0 violations; fits at iPad, iPhone
+  portrait and landscape. A charts-squashed-to-nothing bug in scrolling panels was found and fixed.

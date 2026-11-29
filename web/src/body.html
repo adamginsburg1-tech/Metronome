@@ -278,7 +278,7 @@
       </div>
 
       <div class="practice-history">
-        <h3 class="subhead">Recent sessions</h3>
+        <div class="rt-library-head"><h3 class="subhead">Recent sessions</h3><button type="button" class="btn small" id="open-progress">Progress…</button></div>
         <ol class="rt-history" id="rt-history"></ol>
       </div>
     </section>
@@ -535,6 +535,38 @@
     <div class="popover-actions"><button type="button" class="btn danger" id="tr-clear" hidden>Clear history</button></div>
   </section>
 
+  <!-- Practice progress: time, streak, goal, clean tempo and timing over time. -->
+  <section class="popover progress" id="progress" role="dialog" aria-modal="false" aria-labelledby="pg-title" hidden>
+    <div class="popover-head">
+      <h2 id="pg-title" tabindex="-1">Practice progress</h2>
+      <button type="button" class="btn primary" id="pg-done">Done</button>
+    </div>
+    <div class="me-readout" aria-live="polite">
+      <strong id="pg-readout">0 min</strong>
+      <span id="pg-readout-sub"></span>
+    </div>
+    <fieldset class="field">
+      <legend>Weekly goal</legend>
+      <div class="chips" id="pg-goal-chips"></div>
+    </fieldset>
+    <h3 class="subhead">Last 14 days</h3>
+    <svg class="pg-chart" id="pg-days" viewBox="0 0 320 120" role="img" preserveAspectRatio="none"></svg>
+    <p class="hint" id="pg-days-text"></p>
+    <h3 class="subhead">Clean tempo</h3>
+    <p class="hint" id="pg-clean-empty">Finish a Practice routine and mark the tempo you played cleanly to see it here.</p>
+    <div id="pg-clean-box">
+      <div class="chips" id="pg-routine-chips"></div>
+      <svg class="pg-chart" id="pg-clean" viewBox="0 0 320 120" role="img" preserveAspectRatio="none"></svg>
+      <p class="hint" id="pg-clean-text"></p>
+    </div>
+    <h3 class="subhead">Timing</h3>
+    <p class="hint" id="pg-timing-empty">Turn on Timing feedback and play along for a minute to see how your timing changes.</p>
+    <div id="pg-timing-box">
+      <svg class="pg-chart" id="pg-timing" viewBox="0 0 320 120" role="img" preserveAspectRatio="none"></svg>
+      <p class="hint" id="pg-timing-text"></p>
+    </div>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>
@@ -708,6 +740,11 @@
             </div>
           </div>
           <p class="hint" id="restore-status" role="status" aria-live="polite"></p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Practice progress</legend>
+          <p class="hint">Minutes played each day, your streak, a weekly goal, and how your clean tempo and timing change over time.</p>
+          <div class="actions"><button type="button" class="btn" id="open-progress-data">Open progress</button></div>
         </fieldset>
         <fieldset class="field">
           <legend>Storage</legend>

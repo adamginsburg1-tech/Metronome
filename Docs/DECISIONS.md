@@ -583,3 +583,23 @@ POCKET can listen while you play and tell you how you sat against the click.
   forbid the microphone to the page; POCKET then says so and the click carries on.
 - **Not done:** Swift port (the native app will capture with AVAudioEngine and can reuse the same
   detector and statistics), listening in the cross rhythm or groove layers, per-hand detection.
+
+## D-052 — Practice progress
+**Progress…** (the Practice view, and Settings › Data) shows what the practice data already kept
+says about how you are doing:
+- **Time:** every run in either workspace adds its playing time to today's total (credited when you
+  pause or stop, and every 15 s while playing), kept per local calendar day for the last 400 days.
+  The headline is the last 7 days against the 7 before, a **weekly goal** (off, 1, 2, 3 or 5 hours),
+  and the **streak** of days in a row with at least a minute of playing (not broken until today is
+  over; best streak kept). A 14-day bar chart (today highlighted, a dashed line for the daily share
+  of the goal) has its numbers written under it for screen readers.
+- **Clean tempo:** for each Practice routine, the tempo you marked as clean in each saved session,
+  as a line over time with first, latest, best and the change in words.
+- **Timing:** the average offset and spread of each timing-feedback run, with the ±20 ms pocket
+  shaded, and the last five runs summarised.
+- **Caps raised:** saved routine sessions 20 → 200 and timing runs 20 → 100 (small records), so
+  there is something to chart. Backups merge practice days (the larger total per day, so merging
+  twice changes nothing), sessions and timing runs.
+- The pure date, streak and series logic is in `src/progress.js` (tested with fixed dates, month and
+  year ends and daylight-saving changes). Panels no longer squash their contents: the Progress charts
+  exposed that every scrolling panel let its children shrink; they now keep their size and scroll.

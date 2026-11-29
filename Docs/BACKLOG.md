@@ -53,6 +53,7 @@ Exit gate: real iPad emits a stable 4/4 click; design direction chosen.
   night readability and contrast
 - ☑ Carry the Command Center look into the Practice screens (D-043)
 
+- ☑ Practice progress: minutes per day, streak, weekly goal, clean tempo and timing trends (D-052). Native widgets and notifications are open
 - ◐ Timing feedback from the microphone (D-051): detector, matching, live needle, report, calibration and history in the web test, tested with a simulated microphone; to try on the iPad (real input delay, Bluetooth, play-and-record volume). Native: AVAudioEngine capture and a Swift port of the detector and statistics
 - ☑ Songs with sections and tempo ramps, setlist play (stop / next ready / play next) in the web test and Swift transport (D-050). Native song-form editor, repeat counts and a tempo-scale control are open
 - ☑ Backup and restore of songs, settings, charts and sounds (web test, D-049). Native: iCloud / Files integration

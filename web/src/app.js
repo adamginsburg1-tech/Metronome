@@ -85,6 +85,7 @@
   const SND = window.PocketSounds;
   const ONSET = window.PocketOnset;
   const FEEDBACK = window.PocketFeedback;
+  const PROGRESS = window.PocketProgress;
   // Recorded kits (CC0 samples bundled by web/build.mjs) first, then synthesized ones.
   const SAMPLE_KITS = (window.POCKET_SAMPLE_KITS || []).map((k) => ({ ...k, recorded: true }));
   const SYNTH_KITS = SND.KITS.map((k) => ({ ...k, recorded: false }));
@@ -151,7 +152,7 @@
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
         gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup, formOn: settings.formOn, formSections: settings.formSections, songEnd: settings.songEnd,
-        listenOn: settings.listenOn, micSensitivity: settings.micSensitivity, micMode: settings.micMode, micLatency: settings.micLatency, micEcho: settings.micEcho, timingLog: settings.timingLog,
+        listenOn: settings.listenOn, micSensitivity: settings.micSensitivity, micMode: settings.micMode, micLatency: settings.micLatency, micEcho: settings.micEcho, timingLog: settings.timingLog, practiceDays: settings.practiceDays, weeklyGoal: settings.weeklyGoal,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
@@ -199,7 +200,10 @@
     micMode: stored.micMode === "speaker" ? "speaker" : "headphones",
     micLatency: Number.isFinite(stored.micLatency) && stored.micLatency >= 0 && stored.micLatency <= 500 ? stored.micLatency : null,
     micEcho: Number.isFinite(stored.micEcho) && stored.micEcho > 0 ? stored.micEcho : null,
-    timingLog: Array.isArray(stored.timingLog) ? stored.timingLog.filter((x) => x && Number.isFinite(x.mean) && Number.isFinite(x.n)).slice(0, 20) : [],
+    timingLog: Array.isArray(stored.timingLog) ? stored.timingLog.filter((x) => x && Number.isFinite(x.mean) && Number.isFinite(x.n)).slice(0, 100) : [],
+    // Practice progress (D-052): seconds played per local day, and a weekly goal in minutes (0 = none).
+    practiceDays: stored.practiceDays && typeof stored.practiceDays === "object" ? Object.fromEntries(Object.entries(stored.practiceDays).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v > 0)) : {},
+    weeklyGoal: [0, 60, 120, 180, 300].includes(stored.weeklyGoal) ? stored.weeklyGoal : 0,
     // Song form (D-050): sections with their own bars, tempo and meter, played one after the other.
     formOn: stored.formOn === true,
     formSections: cleanSections(stored.formSections),
@@ -259,7 +263,7 @@
   let routineId = routines.some((r) => r.id === stored.routineId) ? stored.routineId : routines[0]?.id ?? null;
   const routineCfg = { ...(routines.find((r) => r.id === routineId) || STARTER_ROUTINES[0]), ...(stored.routineWorking && stored.routineWorking.id === routineId ? stored.routineWorking : {}) };
   // Saved sessions live on this device only (a repository comes later, plan §08).
-  const sessions = Array.isArray(stored.sessions) ? stored.sessions.slice(0, 20) : [];
+  const sessions = Array.isArray(stored.sessions) ? stored.sessions.slice(0, 200) : [];
 
   // Presets: named Quick Click setups (plan §08 "Preset"). Starter examples are
   // added once and can be deleted.
@@ -283,7 +287,7 @@
     soundingPattern: null, catchingUp: false,
     worker: null, fallbackTimer: null, lastTick: 0,
     wakeLock: null, runStartPerf: 0, hiddenAt: null, missedAtHide: 0,
-    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null, trainer: null, form: null,
+    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null, trainer: null, form: null, creditFrom: 0,
     clockRef: null, currentUnit: -1, currentRole: null, currentBar: null, countInBars: 0,
   };
   const stats = freshStats();
@@ -555,6 +559,7 @@
       if (!isResume) { eng.barOffset = 0; eng.elapsedBefore = 0; }
       if (eng.form) eng.barOffset = eng.form.allStarts[eng.form.from]; // bar numbers are the song's, also after Resume
       eng.runStartPerf = performance.now();
+      eng.creditFrom = performance.now();
       eng.lastTick = performance.now();
       eng.clockRef = null;
       eng.countInBars = countIn;
@@ -574,7 +579,18 @@
   }
 
   /** Silence now and forget scheduled clicks; shared by stop and pause. */
+  /** Add the time played since the last call to today's practice total. */
+  function creditPractice() {
+    if (!eng.creditFrom) return;
+    const now = performance.now();
+    const secs = (now - eng.creditFrom) / 1000;
+    eng.creditFrom = now;
+    if (secs > 0 && secs < 3600) settings.practiceDays = PROGRESS.addSeconds(settings.practiceDays, PROGRESS.dayKey(new Date()), secs);
+  }
   function silence() {
+    creditPractice();
+    eng.creditFrom = 0;
+    saveStore();
     stopTimer();
     for (const src of eng.sources) { try { src.stop(); } catch { /* already stopped */ } }
     eng.sources.clear();
@@ -1021,6 +1037,7 @@
         const t = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
         if ($("cc-length").textContent !== t) $("cc-length").textContent = t;
       }
+      if (eng.creditFrom && performance.now() - eng.creditFrom > 15000) { creditPractice(); saveStore(); }
       if (mic.node) micFrame(eng.ctx.currentTime);
       if (eng.form && formFrame(t, latest)) { requestAnimationFrame(frame); return; }
       if (eng.trainer) trainerFrame(t);
@@ -1938,7 +1955,7 @@
       notes: $("rt-notes").value.trim(),
     };
     sessions.unshift(session);
-    sessions.length = Math.min(sessions.length, 20);
+    sessions.length = Math.min(sessions.length, 200);
     rt.summaryOpen = false;
     rt.finished = false;
     saveStore();
@@ -2497,6 +2514,7 @@
     closeTrainerEditor();
     closeFormEditor();
     closeTimingPanels();
+    closeProgress();
     me.open = true;
     $("meter-editor").hidden = false;
     renderSetup();
@@ -2717,6 +2735,7 @@
     closeTrainerEditor();
     closeFormEditor();
     closeTimingPanels();
+    closeProgress();
     if (!settings.polyOn) { settings.polyOn = true; onPolyChanged(); saveStore(); }
     pe.open = true;
     $("poly-editor").hidden = false;
@@ -2934,6 +2953,7 @@
     closePolyEditor();
     closeFormEditor();
     closeTimingPanels();
+    closeProgress();
     if (!settings.trainerOn) { trainerEnable(); saveStore(); }
     te.open = true;
     $("trainer-editor").hidden = false;
@@ -3145,7 +3165,7 @@
     if (settings.workspace !== "click") return;
     fe.lastFocus = document.activeElement;
     if (!$("settings").hidden) closeSettings();
-    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeTimingPanels();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeTimingPanels(); closeProgress();
     if (!settings.formSections.length) settings.formSections = [newSection(1)];
     fe.open = true;
     fe.deleteArmed = -1;
@@ -4381,7 +4401,14 @@
     out.userMeters = [...new Set([...(out.userMeters || []), ...(Array.isArray(inc.userMeters) ? inc.userMeters : [])])].slice(0, USER_METER_MAX);
     const dates = new Set((out.sessions || []).map((x) => x.date));
     out.sessions = (out.sessions || []).concat((inc.sessions || []).filter((x) => x && x.date && !dates.has(x.date)))
-      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 20);
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 200);
+    // Practice time: the larger total for each day, so merging twice changes nothing.
+    const days = { ...(out.practiceDays || {}) };
+    for (const [k, v] of Object.entries(inc.practiceDays || {})) if (Number.isFinite(v) && v > (days[k] || 0)) days[k] = v;
+    out.practiceDays = days;
+    const logged = new Set((out.timingLog || []).map((x) => x.date));
+    out.timingLog = (out.timingLog || []).concat((inc.timingLog || []).filter((x) => x && x.date && !logged.has(x.date)))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 100);
     const notes = { ...(out.presetNotes || {}) };
     for (const p of out.presets || []) if (!before.has(p.id) && inc.presetNotes && inc.presetNotes[p.id] !== undefined) notes[p.id] = inc.presetNotes[p.id];
     out.presetNotes = notes;
@@ -4669,7 +4696,7 @@
       date: (mic.meta && mic.meta.date) || new Date().toISOString(), bpm: (mic.meta && mic.meta.bpm) || settings.bpm, meter: (mic.meta && mic.meta.meter) || "",
       n, mean: summary.mean, sd: summary.sd, pocket: Math.round(summary.inPocket * 100), slope: summary.slope, gapDelta: summary.gapDelta,
     });
-    settings.timingLog.length = Math.min(settings.timingLog.length, 20);
+    settings.timingLog.length = Math.min(settings.timingLog.length, 100);
     saveStore();
     mic.pending = [];
     showToast(`Timing: ${n} hits, ${msText(summary.mean)}, spread ±${Math.round(summary.sd)} ms. Open “Last report”.`);
@@ -4710,7 +4737,7 @@
   async function openTimingSetup() {
     ts.lastFocus = document.activeElement;
     if (!$("settings").hidden) closeSettings();
-    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingReport();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingReport(); closeProgress();
     ts.open = true;
     $("timing-setup").hidden = false;
     renderTimingSetup();
@@ -4797,7 +4824,7 @@
   function openTimingReport() {
     tr.lastFocus = document.activeElement;
     if (!$("settings").hidden) closeSettings();
-    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingSetup();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingSetup(); closeProgress();
     tr.open = true;
     $("timing-report").hidden = false;
     renderTimingReport();
@@ -4895,6 +4922,124 @@
   $("tr-done").addEventListener("click", closeTimingReport);
   $("tr-clear").addEventListener("click", () => { settings.timingLog = []; saveStore(); renderTimingReport(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tr.open) closeTimingReport(); });
+
+  // ---------- practice progress (D-052) ----------
+  // What POCKET already keeps, turned into pictures: minutes played per day (every run counts, in
+  // either workspace), the streak, an optional weekly goal, the tempo you could play cleanly in each
+  // Practice routine over time, and how your timing feedback is trending.
+  const pg = { open: false, lastFocus: null, routine: null };
+  const GOALS = [{ id: 0, label: "No goal" }, { id: 60, label: "1 h" }, { id: 120, label: "2 h" }, { id: 180, label: "3 h" }, { id: 300, label: "5 h" }];
+  const svgEl = (name, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+  const svgText = (x, y, text, attrs = {}) => { const t = svgEl("text", { x, y, ...attrs }); t.textContent = text; return t; };
+  const todayKey = () => PROGRESS.dayKey(new Date());
+  function openProgress() {
+    pg.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingPanels();
+    pg.open = true;
+    $("progress").hidden = false;
+    renderProgress();
+    $("pg-title").focus({ preventScroll: true });
+  }
+  function closeProgress() {
+    if (!pg.open) return;
+    pg.open = false;
+    $("progress").hidden = true;
+    const back = pg.lastFocus && document.contains(pg.lastFocus) && pg.lastFocus.offsetParent ? pg.lastFocus : $("open-progress");
+    if (back && back.offsetParent) back.focus({ preventScroll: true });
+  }
+  function renderProgress() {
+    if (!pg.open) return;
+    const today = todayKey();
+    if (eng.creditFrom) creditPractice(); // include the run in progress
+    const { thisWeek, lastWeek } = PROGRESS.weekTotals(settings.practiceDays, today);
+    const st = PROGRESS.streaks(settings.practiceDays, today);
+    $("pg-readout").textContent = PROGRESS.minutesText(thisWeek);
+    const diff = Math.round((thisWeek - lastWeek) / 60);
+    const goal = settings.weeklyGoal;
+    $("pg-readout-sub").textContent = [
+      goal ? `of ${goal} min goal (${Math.min(999, Math.round((thisWeek / 60 / goal) * 100))}%)` : "in the last 7 days",
+      st.current ? `${st.current}-day streak` : "no streak yet",
+      st.best > st.current ? `best ${st.best}` : "",
+      lastWeek || thisWeek ? `${diff === 0 ? "same as" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)} min vs`} the week before` : "",
+    ].filter(Boolean).join(" · ");
+    renderChips($("pg-goal-chips"), GOALS, (g) => g.id === settings.weeklyGoal, (g) => { settings.weeklyGoal = g.id; saveStore(); renderProgress(); });
+
+    // --- minutes per day, last 14 days ---
+    const days = PROGRESS.lastDays(settings.practiceDays, 14, today);
+    const svg = $("pg-days");
+    svg.textContent = "";
+    const W = 320, H = 120, left = 6, bottom = 18, top = 8;
+    const maxMin = Math.max(30, ...days.map((d) => d.seconds / 60), goal ? goal / 7 : 0);
+    const slot = (W - left * 2) / days.length;
+    const y = (min) => H - bottom - (min / maxMin) * (H - bottom - top);
+    days.forEach((d, i) => {
+      const h = H - bottom - y(d.seconds / 60);
+      svg.append(svgEl("rect", { x: left + i * slot + slot * 0.18, y: y(d.seconds / 60), width: slot * 0.64, height: Math.max(d.seconds > 0 ? 2 : 0, h), rx: 2, class: "pg-bar", "data-today": String(d.key === today) }));
+      svg.append(svgText(left + i * slot + slot / 2, H - 4, new Date(PROGRESS.dayDate(d.key)).toLocaleDateString(undefined, { weekday: "narrow" }), { class: "pg-axis", "text-anchor": "middle" }));
+    });
+    if (goal) {
+      svg.append(svgEl("line", { x1: 0, y1: y(goal / 7), x2: W, y2: y(goal / 7), class: "pg-goal" }));
+      svg.append(svgText(W - 2, y(goal / 7) - 3, `${Math.round(goal / 7)} min a day`, { class: "pg-axis", "text-anchor": "end" }));
+    }
+    const total14 = days.reduce((a, d) => a + d.seconds, 0);
+    svg.setAttribute("aria-label", `Minutes practised each of the last 14 days, ${PROGRESS.minutesText(total14)} in all.`);
+    $("pg-days-text").textContent = days.slice(-7).map((d) => `${new Date(PROGRESS.dayDate(d.key)).toLocaleDateString(undefined, { weekday: "short" })} ${PROGRESS.minutesText(d.seconds)}`).join(" · ");
+
+    // --- clean tempo per routine ---
+    const series = PROGRESS.cleanSeries(sessions);
+    const names = [...series.keys()];
+    if (!names.includes(pg.routine)) pg.routine = names.length ? sessions.find((x) => series.has(x.routine) && Number.isFinite(x.cleanTempo)).routine : null;
+    $("pg-clean-empty").hidden = names.length > 0;
+    $("pg-clean-box").hidden = names.length === 0;
+    renderChips($("pg-routine-chips"), names.map((n) => ({ id: n, label: n })), (x) => x.id === pg.routine, (x) => { pg.routine = x.id; renderProgress(); });
+    const cs = $("pg-clean");
+    cs.textContent = "";
+    if (pg.routine) {
+      const pts = series.get(pg.routine), sum = PROGRESS.seriesSummary(pts);
+      const lo = Math.min(...pts.map((p) => p.tempo)), hi = Math.max(...pts.map((p) => p.tempo));
+      const pad = Math.max(4, (hi - lo) * 0.2), vmin = lo - pad, vmax = hi + pad;
+      const px = (i) => 24 + (pts.length === 1 ? (W - 48) / 2 : (i / (pts.length - 1)) * (W - 48));
+      const py = (v) => H - 20 - ((v - vmin) / (vmax - vmin)) * (H - 36);
+      cs.append(svgEl("polyline", { points: pts.map((p, i) => `${px(i)},${py(p.tempo)}`).join(" "), class: "pg-line" }));
+      pts.forEach((p, i) => {
+        cs.append(svgEl("circle", { cx: px(i), cy: py(p.tempo), r: 4, class: "pg-dot" }));
+        if (i === 0 || i === pts.length - 1) cs.append(svgText(px(i), py(p.tempo) - 8, String(p.tempo), { class: "pg-axis", "text-anchor": i === 0 && pts.length > 1 ? "start" : "end" }));
+      });
+      const first = new Date(pts[0].date), last = new Date(pts[pts.length - 1].date);
+      cs.append(svgText(24, H - 4, first.toLocaleDateString(undefined, { month: "short", day: "numeric" }), { class: "pg-axis" }));
+      cs.append(svgText(W - 24, H - 4, last.toLocaleDateString(undefined, { month: "short", day: "numeric" }), { class: "pg-axis", "text-anchor": "end" }));
+      cs.setAttribute("aria-label", `${pg.routine}: clean tempo over ${sum.n} sessions, from ${sum.first} to ${sum.latest} BPM.`);
+      $("pg-clean-text").textContent = `${pg.routine}: ${sum.n === 1 ? `${sum.latest} BPM so far` : `${sum.first} → ${sum.latest} BPM over ${sum.n} sessions (${sum.change === 0 ? "no change" : `${sum.change > 0 ? "+" : "−"}${Math.abs(sum.change)} BPM`})`}${sum.best > sum.latest ? `, best ${sum.best}` : ""}.`;
+    }
+
+    // --- timing feedback trend ---
+    const ts2 = PROGRESS.timingSeries(settings.timingLog);
+    $("pg-timing-empty").hidden = ts2.runs.length > 0;
+    $("pg-timing-box").hidden = ts2.runs.length === 0;
+    const tsvg = $("pg-timing");
+    tsvg.textContent = "";
+    if (ts2.runs.length) {
+      const runs = ts2.runs.slice(-30), range = 60;
+      const tx = (i) => 14 + (runs.length === 1 ? (W - 28) / 2 : (i / (runs.length - 1)) * (W - 28));
+      const ty = (v) => H / 2 - (Math.max(-range, Math.min(range, v)) / range) * (H / 2 - 8);
+      tsvg.append(svgEl("rect", { x: 0, y: ty(20), width: W, height: ty(-20) - ty(20), class: "pg-pocket" }));
+      tsvg.append(svgEl("line", { x1: 0, y1: H / 2, x2: W, y2: H / 2, class: "pg-zero" }));
+      tsvg.append(svgEl("polyline", { points: runs.map((r, i) => `${tx(i)},${ty(r.mean)}`).join(" "), class: "pg-line" }));
+      runs.forEach((r, i) => {
+        tsvg.append(svgEl("line", { x1: tx(i), y1: ty(r.mean + r.sd), x2: tx(i), y2: ty(r.mean - r.sd), class: "pg-err" }));
+        tsvg.append(svgEl("circle", { cx: tx(i), cy: ty(r.mean), r: 3.5, class: "pg-dot" }));
+      });
+      tsvg.setAttribute("aria-label", `Your average offset and spread for each of the last ${runs.length} timing runs. Above the line is late.`);
+      const recent = runs.slice(-5);
+      const avgSd = recent.reduce((a, r) => a + r.sd, 0) / recent.length, avgPocket = recent.reduce((a, r) => a + (r.pocket || 0), 0) / recent.length;
+      $("pg-timing-text").textContent = `Last ${recent.length} run${recent.length === 1 ? "" : "s"}: spread averaging ±${Math.round(avgSd)} ms, ${Math.round(avgPocket)}% of hits within 20 ms. Dots are your average offset (above the line = late), bars show the spread.`;
+    }
+  }
+  $("open-progress").addEventListener("click", openProgress);
+  $("open-progress-data").addEventListener("click", openProgress);
+  $("pg-done").addEventListener("click", closeProgress);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pg.open) closeProgress(); });
 
   // ---------- boot ----------
   announceRestore();
