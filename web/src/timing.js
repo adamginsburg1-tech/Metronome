@@ -50,6 +50,57 @@
     });
   }
 
+  /**
+   * A meter described by its own id, e.g. "c:7/16:3+2+2", so presets, routines and
+   * grooves can hold a custom meter without a lookup table. Mirrors `Meter.identifier`
+   * in the Swift package.
+   */
+  function customMeterId(num, den, grouping) {
+    const meter = makeMeter(num, den, grouping);
+    return `c:${num}/${den}:${meter.grouping.join("+")}`;
+  }
+  const CUSTOM_METER_ID = /^c:(\d{1,2})\/(\d{1,2}):(\d{1,2}(?:\+\d{1,2})*)$/;
+  /** { num, den, grouping } for a valid custom meter id, otherwise null. */
+  function parseCustomMeterId(id) {
+    const m = CUSTOM_METER_ID.exec(String(id));
+    if (!m) return null;
+    try {
+      const meter = makeMeter(Number(m[1]), Number(m[2]), m[3].split("+").map(Number));
+      return { num: meter.num, den: meter.den, grouping: meter.grouping.slice() };
+    } catch (e) {
+      if (e instanceof TimingError) return null;
+      throw e;
+    }
+  }
+
+  /**
+   * Groupings worth offering for `num` beats: every beat alone, the usual one, equal
+   * groups, threes first / last, then every mix of 2s and 3s (7 → 2+2+3, 2+3+2, 3+2+2).
+   */
+  function groupingSuggestions(num, den, limit = 10) {
+    const out = [], seen = new Set();
+    const add = (g) => {
+      if (g.reduce((a, b) => a + b, 0) !== num || g.some((x) => x < 1)) return;
+      const key = g.join("+");
+      if (!seen.has(key)) { seen.add(key); out.push(g); }
+    };
+    add(Array(num).fill(1));
+    add(defaultGrouping(num, den));
+    for (let size = 2; size < num; size++) if (num % size === 0) add(Array(num / size).fill(size));
+    const threes = Math.floor(num / 3), rest = num - threes * 3;
+    const tail = rest === 0 ? [] : rest === 2 ? [2] : threes >= 1 ? [2, 2] : [1];
+    const body = Array(rest === 1 && threes >= 1 ? threes - 1 : threes).fill(3);
+    add(body.concat(tail));
+    add(tail.concat(body));
+    const walk = (left, acc) => {
+      if (out.length >= limit) return;
+      if (left === 0) { add(acc.slice()); return; }
+      for (const size of [2, 3]) if (left >= size) { acc.push(size); walk(left - size, acc); acc.pop(); }
+    };
+    walk(num, []);
+    return out.slice(0, limit);
+  }
+
   function defaultAccents(meter) {
     const map = Array(meter.num).fill(LEVEL.normal);
     if (meter.grouping.some((g) => g > 1)) for (const s of meter.groupStarts) map[s] = LEVEL.group;
@@ -420,5 +471,5 @@
     return k;
   }
 
-  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
+  return { LEVEL, LEVEL_NAMES, TEMPO_MIN, TEMPO_MAX, TimingError, makeMeter, defaultGrouping, customMeterId, parseCustomMeterId, groupingSuggestions, defaultAccents, makePattern, levelAt, makeTempo, makeSegment, beatGrids, sameGrid, gapRandom, SWING_SUBDIVISIONS, PlaybackPlan };
 });

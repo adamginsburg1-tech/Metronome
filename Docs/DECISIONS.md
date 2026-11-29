@@ -435,3 +435,22 @@ Now, in the Command Center layout:
   stay usable while they are open.
 - The brand stays in the page as a visually hidden heading for screen readers.
 Portrait phone, iPad and the Clean layout are unchanged.
+
+## D-046 — Custom meters
+**Click › Meter › Custom…** opens an editor for any bar the timing core can play:
+- **Beats per bar** 1–32 (− / + or tap the number for the number pad); **beat note**
+  2, 4, 8, 16 or 32; **grouping** by tapping a beat to start a new group there or join
+  it to the one before (the first beat of each group gets the group accent), or by
+  picking a suggestion (every beat, the usual one, equal groups, threes first/last,
+  every mix of 2s and 3s: 7 → 2+2+3, 3+2+2, 2+3+2); **subdivision** 1–7 in the same
+  panel. Changes apply as you make them; while playing they land on the next bar.
+- A new beat count starts from the usual grouping; changing the beat note keeps it.
+- Tempo counts the beat note (7/16 counts sixteenths; 9/16 and 12/16-type compound bars
+  count dotted notes), shown in the panel.
+- **A meter is its own id**: `c:7/16:3+2+2` (built-in bars keep their ids; a custom bar
+  equal to one is mapped back to it). Songs, routines and grooves hold the id, so they
+  need no lookup table and can't point at a deleted meter. **Save to my meters** only
+  adds it to the chip row (up to 12; two-tap remove); a meter in use shows on the row
+  while it is current. Practice routines use the saved ones.
+- Swift: `Meter.identifier`, `Meter(identifier:)` and `Meter.groupingSuggestions`, tested
+  with the same cases and order as the web core.

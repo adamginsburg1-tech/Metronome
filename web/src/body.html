@@ -280,6 +280,47 @@
   </section>
 
   <!-- Tempo keypad: iPadOS has no number-only keyboard for web pages, so POCKET draws its own. -->
+  <!-- Custom meter: beats, beat note, grouping and subdivision. Changes apply as you make them. -->
+  <section class="popover meter-editor" id="meter-editor" role="dialog" aria-modal="false" aria-labelledby="me-title" hidden>
+    <div class="popover-head">
+      <h2 id="me-title" tabindex="-1">Custom meter</h2>
+      <button type="button" class="btn primary" id="me-done">Done</button>
+    </div>
+    <div class="me-readout" aria-live="polite">
+      <strong id="me-readout">7/8</strong>
+      <span id="me-readout-sub">2+2+3</span>
+    </div>
+    <div class="me-fields">
+      <fieldset class="field">
+        <legend>Beats per bar</legend>
+        <div class="me-stepper">
+          <button type="button" class="btn" id="me-beats-down" aria-label="One fewer beat">−</button>
+          <button type="button" class="btn me-beats" id="me-beats" aria-label="Beats per bar. Tap to type a number.">7</button>
+          <button type="button" class="btn" id="me-beats-up" aria-label="One more beat">+</button>
+        </div>
+      </fieldset>
+      <fieldset class="field">
+        <legend>Beat note</legend>
+        <div class="chips" id="me-den-chips"></div>
+      </fieldset>
+    </div>
+    <fieldset class="field">
+      <legend>Grouping</legend>
+      <div class="me-groups" id="me-groups" role="group" aria-label="Beats. Tap a beat to start a new group there, or to join it to the group before."></div>
+      <div class="chips" id="me-group-chips"></div>
+      <p class="hint">Tap a beat to start a new group there or join it to the one before. Each group's first beat gets the group accent.</p>
+    </fieldset>
+    <fieldset class="field">
+      <legend>Subdivision</legend>
+      <div class="chips" id="me-sub-chips"></div>
+    </fieldset>
+    <div class="popover-actions">
+      <button type="button" class="btn" id="me-save">Save to my meters</button>
+      <button type="button" class="btn danger" id="me-remove" hidden>Remove from my meters</button>
+    </div>
+    <p class="hint" id="me-status" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>

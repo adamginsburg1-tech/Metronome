@@ -381,3 +381,43 @@ test("swing: windows stay exact and swing can change mid-bar", () => {
     assert.deepStrictEqual(frames, [0, 36000, 48000, 84000, 96000, 132000, 144000, 168000]);
   });
 }
+
+test("custom meter ids round-trip and reject nonsense", () => {
+  assert.equal(T.customMeterId(7, 16, [3, 2, 2]), "c:7/16:3+2+2");
+  assert.equal(T.customMeterId(5, 8), "c:5/8:2+3", "no grouping gives the usual one");
+  assert.deepEqual(T.parseCustomMeterId("c:7/16:3+2+2"), { num: 7, den: 16, grouping: [3, 2, 2] });
+  assert.deepEqual(T.parseCustomMeterId("c:32/32:" + Array(32).fill(1).join("+")), { num: 32, den: 32, grouping: Array(32).fill(1) });
+  for (const bad of ["7/8", "c:7/8", "c:7/8:2+2", "c:7/8:2+2+4", "c:7/5:2+2+3", "c:0/4:", "c:33/4:33", "c:7/8:2++5", "c:7/8:0+7", "x:7/8:2+2+3", "", null, undefined]) {
+    assert.equal(T.parseCustomMeterId(bad), null, String(bad));
+  }
+  assert.throws(() => T.customMeterId(7, 8, [2, 2]), T.TimingError);
+  assert.throws(() => T.customMeterId(7, 3), T.TimingError);
+});
+
+test("a custom meter plays with its own grouping and beat unit", () => {
+  const m = T.makeMeter(11, 16, [3, 3, 3, 2]);
+  assert.equal(m.label, "11/16 (3+3+3+2)");
+  assert.deepEqual([...m.groupStarts], [0, 3, 6, 9]);
+  const pattern = T.makePattern({ meter: m, subdivision: 2 });
+  assert.equal(pattern.eventsPerBar, 22);
+  const levels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => T.levelAt(pattern, i * 2));
+  assert.deepEqual(levels, [4, 2, 2, 3, 2, 2, 3, 2, 2, 3, 2]);
+  const plan = T.PlaybackPlan.click({ pattern, tempo: T.makeTempo(200, m.defaultBeatUnit), startTime: 0 });
+  // 200 sixteenth-note beats a minute = 0.3 s per beat, a click on each half beat.
+  const events = plan.eventsIn(0, 1.2);
+  assert.equal(events.filter((e) => e.sub === 0).length, 4);
+  assert.equal(events.length, 8);
+  assert.ok(Math.abs(events[1].time - 0.15) < 1e-9);
+});
+
+test("grouping suggestions cover the usual choices", () => {
+  const sums = (n) => T.groupingSuggestions(n, 8).every((g) => g.reduce((a, b) => a + b, 0) === n);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 16, 17, 25, 32]) assert.ok(sums(n), `sums for ${n}`);
+  const names = (n, d = 8) => T.groupingSuggestions(n, d).map((g) => g.join("+"));
+  assert.deepEqual(names(7).slice(0, 2), ["1+1+1+1+1+1+1", "2+2+3"]);
+  assert.deepEqual([...names(7)].sort(), ["1+1+1+1+1+1+1", "2+2+3", "2+3+2", "3+2+2"].sort());
+  assert.deepEqual(names(4, 4), ["1+1+1+1", "2+2"]);
+  assert.ok(names(5).includes("3+2") && names(5).includes("2+3"));
+  assert.ok(names(8).includes("3+3+2") && names(8).includes("2+3+3") && names(8).includes("4+4"));
+  assert.ok(names(32).length <= 10 && new Set(names(32)).size === names(32).length);
+});

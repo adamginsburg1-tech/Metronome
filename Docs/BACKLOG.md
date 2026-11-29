@@ -79,7 +79,7 @@ Exit gate: real iPad emits a stable 4/4 click; design direction chosen.
   playing ↔ paused; interrupted needs a deliberate Start; queued changes, system
   events, pedal actions, tap tempo (D-040). Native: wire it to AVAudioEngine
 - ☐ Tempo controls −5/−1/field/+1/+5, tap tempo; "next bar" queued display
-- ☐ Meter/grouping/subdivision/accent editing; sound + master volume; visual pulse
+- ◐ Meter/grouping/subdivision/accent editing; sound + master volume; visual pulse (custom meter editor in the web test: D-046; native UI still to do)
 - ☑ Presets (save as new / update / rename / delete, starter presets) and
   last-used state, on device (D-026)
 - ☑ Swing for paired divisions, both cores, presets (D-030)

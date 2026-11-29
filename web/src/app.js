@@ -46,6 +46,29 @@
     { id: "9/8", num: 9, den: 8 },
     { id: "12/8", num: 12, den: 8 },
   ];
+  // Custom meters describe themselves in their id ("c:7/16:3+2+2", see timing.js), so a
+  // preset, routine or groove can hold one without a lookup table. The ones a player has
+  // built are kept in `userMeters` only so they show up as chips.
+  const customMeterCache = new Map();
+  function findMeter(id) {
+    const builtin = METERS.find((m) => m.id === id);
+    if (builtin) return builtin;
+    if (!customMeterCache.has(id)) {
+      const p = T.parseCustomMeterId(id);
+      customMeterCache.set(id, p ? {
+        id, num: p.num, den: p.den, grouping: p.grouping, custom: true, label: `${p.num}/${p.den}`,
+        note: p.grouping.every((g) => g === 1) ? "" : p.grouping.join("+"),
+      } : null);
+    }
+    return customMeterCache.get(id);
+  }
+  /** Id for a meter: the built-in chip when one matches, otherwise a custom id. */
+  function meterIdFor(num, den, grouping) {
+    const key = grouping.join("+");
+    const builtin = METERS.find((m) => m.num === num && m.den === den && (m.grouping || T.defaultGrouping(num, den)).join("+") === key);
+    return builtin ? builtin.id : T.customMeterId(num, den, grouping);
+  }
+  const USER_METER_MAX = 12;
   const SUBDIVISIONS = [1, 2, 3, 4, 5, 6, 7];
   const COUNT_IN_MODES = [{ id: "every", label: "Every start" }, { id: "first", label: "First start only" }, { id: "off", label: "Off" }];
   const COUNT_IN_BARS = [1, 2];
@@ -120,12 +143,14 @@
         accentStyle: settings.accentStyle, countInSound: settings.countInSound, subVolume: settings.subVolume,
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
-        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes,
+        gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
   }
   const stored = loadStore();
+  /** Custom meters the player saved (ids), shown after the built-in chips. */
+  let userMeters = Array.isArray(stored.userMeters) ? [...new Set(stored.userMeters.filter((id) => typeof id === "string" && id.startsWith("c:") && findMeter(id)))].slice(0, USER_METER_MAX) : [];
 
   // Steps follow the drum-machine convention (Roger Linn / Akai MPC): 50 straight,
   // 54–70 in steps of 4, 67 ≈ exact triplet feel (2:1), 75 the usual maximum.
@@ -134,7 +159,7 @@
   const SWING_LEGACY = { 55: 54, 60: 58, 72: 70 };
   const settings = {
     bpm: clampBpm(stored.bpm ?? 120),
-    meterId: METERS.some((m) => m.id === stored.meterId) ? stored.meterId : "4/4",
+    meterId: findMeter(stored.meterId) ? stored.meterId : "4/4",
     accents: Array.isArray(stored.accents) ? stored.accents : null,
     subdivision: SUBDIVISIONS.includes(stored.subdivision) ? stored.subdivision : 1,
     // Count-in: when it plays (every start incl. resume / first start after opening / off) and how long.
@@ -241,7 +266,7 @@
 
   // ---------- model helpers ----------
   function clampBpm(v) { return Math.min(T.TEMPO_MAX, Math.max(T.TEMPO_MIN, Math.round(v * 100) / 100)); }
-  function meterDef() { return METERS.find((m) => m.id === settings.meterId); }
+  function meterDef() { return findMeter(settings.meterId) || METERS[0]; }
   function currentMeter() { const d = meterDef(); return T.makeMeter(d.num, d.den, d.grouping); }
   function currentAccents(meter) {
     return settings.accents && settings.accents.length === meter.num ? settings.accents : T.defaultAccents(meter);
@@ -1063,14 +1088,15 @@
     }
   }
   function renderSetup() {
-    chip(["meter-chips", "meter-chips-sheet"], METERS.map((m) => ({ ...m, label: m.label || m.id })), (m) => m.id === settings.meterId, (m) => {
+    chip(["meter-chips", "meter-chips-sheet"], meterChoices(settings.meterId, true), (m) => m.id === settings.meterId, (m) => {
+      if (m.id === CUSTOM_CHIP_ID) { openMeterEditor(); return; }
       if (m.id === settings.meterId) return;
       settings.meterId = m.id;
       settings.accents = null;
       renderTempo(); queueChange("pattern"); renderBeats();
     });
     const subNames = { 1: "off", 2: "÷2", 3: "÷3", 4: "÷4", 5: "÷5", 6: "÷6", 7: "÷7" };
-    chip(["sub-chips", "sub-chips-sheet"], SUBDIVISIONS.map((n) => ({ id: n, label: n === 1 ? "Off" : subNames[n], spoken: n === 1 ? "No subdivision" : `Subdivide by ${n}` })), (s) => s.id === settings.subdivision, (s) => {
+    chip(["sub-chips", "sub-chips-sheet", "me-sub-chips"], SUBDIVISIONS.map((n) => ({ id: n, label: n === 1 ? "Off" : subNames[n], spoken: n === 1 ? "No subdivision" : `Subdivide by ${n}` })), (s) => s.id === settings.subdivision, (s) => {
       settings.subdivision = s.id; queueChange("pattern"); renderBeats();
     });
     const pickSwing = (x) => {
@@ -1080,6 +1106,7 @@
       queueChange("pattern");
     };
     chip(["swing-chips", "swing-chips-sheet"], SWING_CHOICES, (x) => x.id === settings.swing, pickSwing);
+    renderMeterEditor();
     const applies = swingApplies();
     $("swing-field").hidden = !applies;
     $("swing-note-sheet").textContent = applies
@@ -1509,7 +1536,7 @@
     routineCfg.kind = routineCfg.kind === "subdivisions" ? "subdivisions" : "ladder";
     if (!Array.isArray(routineCfg.subs) || !routineCfg.subs.length) routineCfg.subs = [routineCfg.subdivision];
     routineCfg.subs = [...new Set(routineCfg.subs.filter((n) => n >= 1 && n <= 7))].sort((a, b) => a - b);
-    if (!METERS.some((m) => m.id === routineCfg.meterId)) routineCfg.meterId = "4/4";
+    if (!findMeter(routineCfg.meterId)) routineCfg.meterId = "4/4";
     if (!ROUTINE_GAPS.some((g) => g.id === routineCfg.gaps)) routineCfg.gaps = "off";
   }
   /** Stages as { bpm, sub } for the working routine. */
@@ -1519,7 +1546,7 @@
   }
   const stageLabel = (st) => `${fmtBpm(st.bpm)} BPM${routineCfg.kind === "subdivisions" || st.sub > 1 ? ` ÷${st.sub}` : ""}`;
   function routineMeter() {
-    const d = METERS.find((m) => m.id === routineCfg.meterId) || METERS[0];
+    const d = findMeter(routineCfg.meterId) || METERS[0];
     return T.makeMeter(d.num, d.den, d.grouping);
   }
   function routineGaps() {
@@ -1655,7 +1682,7 @@
       routineCfg.subs = has ? routineCfg.subs.filter((n) => n !== x.id) : routineCfg.subs.concat([x.id]);
       changed();
     });
-    chip("rt-meter-chips", METERS.map((m) => ({ ...m, label: m.label || m.id })), (m) => m.id === routineCfg.meterId, (m) => {
+    chip("rt-meter-chips", meterChoices(routineCfg.meterId), (m) => m.id === routineCfg.meterId, (m) => {
       if (m.id === routineCfg.meterId) return;
       routineCfg.meterId = m.id;
       routineCfg.accents = null; // a different meter starts from its default accents
@@ -2090,7 +2117,7 @@
   const samePreset = (p) => PRESET_FIELDS.every((k) => presetValue(p, k) === undefined || JSON.stringify(presetValue(p, k) ?? null) === JSON.stringify(settings[k] ?? null));
   const currentPreset = () => presets.find((p) => p.id === settings.presetId) || null;
   function presetSummary(p) {
-    const m = METERS.find((x) => x.id === p.meterId);
+    const m = findMeter(p.meterId);
     const kit = allSounds().find((k) => k.id === p.sound);
     const gm = presetValue(p, "gapMode");
     const gaps = gm === "cycle" ? ` · gaps ${presetValue(p, "gapPlay")}/${presetValue(p, "gapMute")}` : gm === "random" ? ` · gaps ${presetValue(p, "gapPercent")}%` : "";
@@ -2123,8 +2150,8 @@
     $("cc-config").textContent = `${subdivisionName(p)}${p.swingOffset ? ` · swing ${p.swing}%` : ""}${settings.gapMode !== "off" ? " · gaps" : ""}`;
   }
   function songMeta(p) {
-    const m = METERS.find((x) => x.id === p.meterId);
-    return `${m ? m.label || m.id : p.meterId}`;
+    const m = findMeter(p.meterId);
+    return `${m ? (m.label || m.id) + (m.custom && m.note ? ` ${m.note}` : "") : p.meterId}`;
   }
   function renderSetlist() {
     const list = $("cc-songs");
@@ -2364,6 +2391,146 @@
     if (!$("presets").hidden && !e.target.closest("#presets, #open-presets, #open-presets-sheet, .transport")) closePresets();
   }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("presets").hidden && $("preset-save-form").hidden) closePresets(); });
+
+  // ---------- custom meter editor ----------
+  // Beats, beat note, grouping and subdivision, applied as you edit (a change while
+  // playing lands on the next bar like any meter change). The result is a meter id
+  // (see findMeter); "Save to my meters" only adds it to the chip row.
+  const CUSTOM_CHIP_ID = "__custom-meter";
+  function meterChoices(currentId, withEditor = false) {
+    const extra = [...new Set([...userMeters, currentId])].filter((id) => !METERS.some((m) => m.id === id) && findMeter(id));
+    const items = METERS.concat(extra.map(findMeter)).map((m) => ({ ...m, label: m.label || m.id }));
+    if (withEditor) items.push({ id: CUSTOM_CHIP_ID, label: "Custom…", spoken: "Custom meter: set the beats, beat note and grouping" });
+    return items;
+  }
+  const me = { open: false, num: 7, den: 8, grouping: [2, 2, 3], lastFocus: null, removeArmed: false, removeTimer: null };
+  const ME_NOTES = [
+    { id: 2, label: "2", spoken: "Half note" }, { id: 4, label: "4", spoken: "Quarter note" }, { id: 8, label: "8", spoken: "Eighth note" },
+    { id: 16, label: "16", spoken: "Sixteenth note" }, { id: 32, label: "32", spoken: "Thirty-second note" },
+  ];
+  const BEAT_UNIT_NAMES = { 0.5: "half", 0.25: "quarter", 0.125: "eighth", 0.0625: "sixteenth", 0.03125: "thirty-second", 0.75: "dotted half", 0.375: "dotted quarter", 0.1875: "dotted eighth", 0.09375: "dotted sixteenth" };
+  const meId = () => meterIdFor(me.num, me.den, me.grouping);
+  function openMeterEditor() {
+    if (settings.workspace !== "click") return;
+    me.lastFocus = document.activeElement;
+    const m = currentMeter();
+    me.num = m.num; me.den = m.den; me.grouping = m.grouping.slice();
+    me.removeArmed = false;
+    if (!$("settings").hidden) closeSettings();
+    closePresets();
+    me.open = true;
+    $("meter-editor").hidden = false;
+    renderSetup();
+    $("me-title").focus({ preventScroll: true });
+  }
+  function closeMeterEditor() {
+    if (!me.open) return;
+    me.open = false;
+    $("meter-editor").hidden = true;
+    const back = me.lastFocus && document.contains(me.lastFocus) && me.lastFocus.offsetParent ? me.lastFocus
+      : [...document.querySelectorAll("#meter-chips .chip, #meter-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Custom"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  /** Make the edited meter the current one. */
+  function meApply() {
+    const id = meId();
+    if (id === settings.meterId) return;
+    settings.meterId = id;
+    settings.accents = null;
+    renderTempo(); queueChange("pattern"); renderBeats();
+    const m = findMeter(id);
+    log(`Custom meter: ${m.label}${m.note ? ` ${m.note}` : ""}`);
+  }
+  function meSetBeats(n) {
+    n = Math.min(32, Math.max(1, Math.round(n)));
+    if (n === me.num) return;
+    me.num = n;
+    me.grouping = T.defaultGrouping(n, me.den); // a new beat count starts from the usual grouping
+    meApply(); renderSetup(); saveStore();
+  }
+  function meToggleStart(i) {
+    const starts = new Set();
+    let p = 0;
+    for (const g of me.grouping) { starts.add(p); p += g; }
+    if (starts.has(i)) starts.delete(i); else starts.add(i);
+    const sorted = [...starts].sort((a, b) => a - b);
+    me.grouping = sorted.map((st, k) => (k + 1 < sorted.length ? sorted[k + 1] : me.num) - st);
+    meApply(); renderSetup(); saveStore();
+  }
+  function renderMeterEditor() {
+    if (!me.open) return;
+    const m = T.makeMeter(me.num, me.den, me.grouping);
+    const id = meId();
+    $("me-readout").textContent = `${m.num}/${m.den}`;
+    const unit = BEAT_UNIT_NAMES[m.defaultBeatUnit] || "beat";
+    $("me-readout-sub").textContent = `${m.grouping.every((g) => g === 1) ? "no grouping" : m.grouping.join("+")} · tempo counts ${unit} notes`;
+    $("me-beats").textContent = String(me.num);
+    $("me-beats-down").disabled = me.num <= 1;
+    $("me-beats-up").disabled = me.num >= 32;
+    renderChips($("me-den-chips"), ME_NOTES, (d) => d.id === me.den, (d) => { me.den = d.id; meApply(); });
+    // Beat cells: a beat that starts a group is lit and set apart from the one before it.
+    const row = $("me-groups");
+    const had = document.activeElement && document.activeElement.closest && document.activeElement.closest("#me-groups") ? Number(document.activeElement.dataset.i) : -1;
+    row.textContent = "";
+    const starts = new Set();
+    let p = 0;
+    for (const g of m.grouping) { starts.add(p); p += g; }
+    for (let i = 0; i < m.num; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "me-beat";
+      b.dataset.i = String(i);
+      b.textContent = String(i + 1);
+      b.dataset.start = String(starts.has(i));
+      if (i === 0) {
+        b.disabled = true;
+        b.setAttribute("aria-label", "Beat 1. Always starts the first group.");
+      } else {
+        b.setAttribute("aria-pressed", String(starts.has(i)));
+        b.setAttribute("aria-label", `Beat ${i + 1} starts a group`);
+        b.addEventListener("click", () => meToggleStart(i));
+      }
+      row.append(b);
+    }
+    if (had > 0) { const again = row.querySelector(`[data-i="${had}"]`); if (again) again.focus({ preventScroll: true }); }
+    const options = T.groupingSuggestions(m.num, m.den).map((g) => ({ id: g.join("+"), label: g.every((x) => x === 1) ? "Every beat" : g.join("+"), grouping: g }));
+    renderChips($("me-group-chips"), options, (x) => x.id === m.grouping.join("+"), (x) => { me.grouping = x.grouping.slice(); meApply(); });
+    const builtin = METERS.some((x) => x.id === id), saved = userMeters.includes(id);
+    $("me-save").hidden = builtin || saved;
+    $("me-remove").hidden = !saved;
+    if (!saved || !me.removeArmed) $("me-remove").textContent = "Remove from my meters";
+    $("me-status").textContent = builtin ? "This one is already on the meter row."
+      : saved ? "Saved in your meters."
+      : "Not saved yet. Save it to keep it on the meter row.";
+    if (isRunning()) $("me-status").textContent += " While playing, a change lands on the next bar.";
+  }
+  $("me-done").addEventListener("click", closeMeterEditor);
+  $("me-beats-down").addEventListener("click", () => meSetBeats(me.num - 1));
+  $("me-beats-up").addEventListener("click", () => meSetBeats(me.num + 1));
+  $("me-beats").addEventListener("click", () => openKeypad({
+    title: "Beats per bar", value: me.num, min: 1, max: 32, decimals: 0, unit: "", anchor: $("me-beats"), onSet: (v) => meSetBeats(v),
+  }));
+  $("me-save").addEventListener("click", () => {
+    const id = meId();
+    if (userMeters.length >= USER_METER_MAX) { $("me-status").textContent = `You can keep ${USER_METER_MAX} meters. Remove one first.`; return; }
+    if (!userMeters.includes(id)) userMeters.push(id);
+    saveStore(); renderSetup();
+    showToast(`Saved ${findMeter(id).label} ${findMeter(id).note}`.trim());
+  });
+  $("me-remove").addEventListener("click", () => {
+    const id = meId();
+    if (!me.removeArmed) {
+      me.removeArmed = true;
+      $("me-remove").textContent = "Tap again to remove";
+      clearTimeout(me.removeTimer);
+      me.removeTimer = setTimeout(() => { me.removeArmed = false; renderMeterEditor(); }, 3000);
+      return;
+    }
+    me.removeArmed = false;
+    userMeters = userMeters.filter((x) => x !== id);
+    saveStore(); renderSetup();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && me.open && $("keypad").hidden) closeMeterEditor(); });
 
   // Short confirmations (HIG › Feedback: confirm significant actions).
   let toastTimer = null;
@@ -3073,7 +3240,7 @@
     return out;
   }
   const DRUM_VOICES = window.POCKET_DRUM_VOICES || [];
-  const userGrooves = Array.isArray(stored.userGrooves) ? stored.userGrooves.filter((g) => g && g.id && g.lanes && METERS.some((m) => m.id === g.meterId)) : [];
+  const userGrooves = Array.isArray(stored.userGrooves) ? stored.userGrooves.filter((g) => g && g.id && g.lanes && findMeter(g.meterId)) : [];
   const allGrooves = () => STARTER_GROOVES.concat(userGrooves);
   settings.grooveOn = stored.grooveOn === true;
   settings.grooveId = allGrooves().some((g) => g.id === stored.grooveId) ? stored.grooveId : STARTER_GROOVES[0].id;
@@ -3083,7 +3250,7 @@
     : DRUM_VOICES.some((v) => v.id === "kickkit") ? "kickkit" : "kick";
 
   const grooveDef = () => allGrooves().find((g) => g.id === settings.grooveId) || STARTER_GROOVES[0];
-  const grooveMeter = (g) => METERS.find((m) => m.id === g.meterId) || METERS[0];
+  const grooveMeter = (g) => findMeter(g.meterId) || METERS[0];
   const grooveStepsPerUnit = (g) => (grooveMeter(g).den <= 4 ? 4 : 2);
   const grooveSteps = (g) => grooveMeter(g).num * grooveStepsPerUnit(g);
   const LEVEL_CHARS = ".gxX";

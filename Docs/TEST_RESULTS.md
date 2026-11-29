@@ -434,3 +434,16 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   1024 × 768 (no tab bar), charts, Practice, accessibility (axe 0 violations on
   all four landscape tabs after restoring the hidden page heading).
 - **Node:** 48 tests pass.
+
+## Custom meters (D-046)
+- **Node:** 51 tests pass (3 new: id round-trip and 13 rejected ids; an 11/16
+  3+3+3+2 bar at 200 per minute gives the right levels, frames and beat unit;
+  grouping suggestions sum correctly for 15 bar lengths and list 2+2+3, 3+2+2, 2+3+2 for 7).
+- **Swift:** 83 tests, 0 failures, no warnings (4 new `MeterIdentifierTests`, same cases).
+- **Browser:** editor opened from the meter row; beats 4→7→11 by stepper and typed on
+  the number pad; beat note 16; grouping chips and tapping a beat (3+2+2 ↔ 3+1+1+2);
+  subdivision; save; played (count-in then clicks); chip survives reload; bad saved ids
+  ignored; saved as a song and reloaded; groove plays under a custom meter; Practice
+  routines offer the saved meters; 32 beats lay out and the + is disabled; axe 0
+  violations with the editor open; fits at iPad, portrait iPhone (scrolls inside, Start
+  and tabs still visible) and landscape iPhone.
