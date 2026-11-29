@@ -1,12 +1,14 @@
 # Publishes the home-screen web test (web/dist/site) to GitHub Pages.
-# One-time setup: repo Settings → Pages → Source: "GitHub Actions".
+# One-time setup: repo Settings → Pages → Source: "GitHub Actions". Until that is switched on,
+# a run builds and tests and then says so and skips the deploy (it does not fail); once it is on,
+# every push to a branch below publishes the site.
 # Pages only deploys from branches the "github-pages" environment allows
 # (the default branch unless you add others in Settings → Environments).
 name: Web test on Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/funny-hopper-erld0q]
     paths: ["web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
@@ -32,9 +34,15 @@ jobs:
           node-version: 22
       - run: node --test 'web/test/*.test.js'
       - run: node web/build.mjs
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+      - if: steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist/site
       - id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
+      - if: steps.pages.outcome != 'success'
+        run: echo "::notice::GitHub Pages is not enabled for this repository yet (Settings → Pages → Source → GitHub Actions). Built and tested; nothing was deployed."

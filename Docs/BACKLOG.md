@@ -6,8 +6,12 @@ Status: ☐ todo · ◐ in progress · ☑ done. Milestones from plan §09.
 - ☑ Web test: Quick Click with Web Audio lookahead scheduler, diagnostics,
   checklist and copyable report; preview artifact + home-screen build (`web/`)
 - ◐ **Owner:** iPad checks. Chrome steady run done (8 min, 0 missed, screen stayed on); silent mode works; still to do: interruptions, Safari, offline
-- ☐ Enable GitHub Pages (Settings → Pages → Source: GitHub Actions) for the
-  home-screen/offline check
+- ☐ **Owner:** enable GitHub Pages (Settings → Pages → Source: GitHub Actions) for the
+  home-screen/offline check. The workflow is ready: it runs on every push to the working branch,
+  skips the deploy with a notice while Pages is off, and publishes at
+  https://adamginsburg1-tech.github.io/Metronome/ once it is on (or run it by hand from the Actions tab).
+  The site's paths are relative, so the sub-path works. The microphone timing feedback needs this
+  (or a Safari tab): the claude.ai preview may forbid the microphone.
 - ☐ Decide web-first vs native (D-008) and update this backlog
 
 ## UX (platform-neutral, while the iPad test runs)
