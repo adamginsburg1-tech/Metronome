@@ -49,6 +49,7 @@ Exit gate: real iPad emits a stable 4/4 click; design direction chosen.
   night readability and contrast
 - ☑ Carry the Command Center look into the Practice screens (D-043)
 
+- ☑ Cross rhythm / polyrhythm layer: web test and both cores (D-047). Own ratios per layer, three or more layers and per-note patterns are open
 - ☑ iPhone layout: tab bar, always-reachable Start/Stop, slim top bar (D-044). landscape phone layout (D-045). To try on a phone
 
 ## Design references

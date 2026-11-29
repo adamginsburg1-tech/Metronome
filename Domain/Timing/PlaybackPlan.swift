@@ -522,3 +522,50 @@ extension PlaybackPlan {
         return (item.anchor.roundedHalfUp, item.eventCount.map { item.exactPoint(ofEvent: $0).roundedHalfUp })
     }
 }
+
+// MARK: Cross rhythms (types in Polyrhythm.swift)
+
+extension PlaybackPlan {
+    /// Cross-rhythm notes with `frames.lowerBound <= frame < frames.upperBound`, in order.
+    ///
+    /// Notes follow each segment's tempo exactly, restart each bar, and are silent in
+    /// count-in and gap bars. A bar that is not a whole number of cycles ends on a
+    /// cut-off cycle. Adjacent windows never repeat or skip a note.
+    public func polyHits(in frames: Range<Int64>, poly: Polyrhythm) -> [PolyHit] {
+        var out: [PolyHit] = []
+        guard !frames.isEmpty else { return out }
+        for (index, item) in resolved.enumerated() {
+            guard item.segment.role == .music else { continue }
+            if let count = item.eventCount, item.exactPoint(ofEvent: count).roundedHalfUp <= frames.lowerBound { continue }
+            if item.anchor.roundedHalfUp >= frames.upperBound { break }
+            let pattern = item.segment.pattern
+            let perBar = Int64(pattern.eventsPerBar)
+            let period = Rational(Int64(poly.beats)) * item.segment.tempo.beatUnit.wholeNotes / Rational(Int64(poly.notes))
+            let barWhole = Rational(perBar) * pattern.stepLength
+            let notesPerBar = (barWhole / period).ceil                       // notes that start inside a bar
+            let between = period / pattern.stepLength                         // click steps between notes
+            let startGrid = Rational(Int64(item.startGrid))
+            let guess = (((Double(frames.lowerBound) - item.anchor.doubleValue) / item.step.doubleValue + Double(item.startGrid)) / Double(perBar)).rounded(.down) - 1
+            var barRel: Int64 = guess.isFinite && guess > 0 ? Int64(min(guess, 9.0e15)) : 0
+            barLoop: while true {
+                let barStart = Rational(barRel * perBar) - startGrid          // click steps from the segment start
+                if let count = item.eventCount, !(barStart < Rational(count)) { break }
+                if (item.anchor + barStart * item.step).roundedHalfUp >= frames.upperBound { break }
+                for j in 0..<notesPerBar {
+                    let u = Rational(barRel * perBar) + Rational(j) * between
+                    if u < startGrid { continue }
+                    let k = u - startGrid
+                    if let count = item.eventCount, !(k < Rational(count)) { break }
+                    let frame = (item.anchor + k * item.step).roundedHalfUp
+                    if frame >= frames.upperBound { break barLoop }
+                    if frame < frames.lowerBound { continue }
+                    let bar = item.firstBar + Int(barRel)
+                    if isGapBar(bar) { continue }
+                    out.append(PolyHit(frame: frame, bar: bar, index: Int(j), level: Int(j) % poly.notes == 0 ? 2 : 1, segmentIndex: index))
+                }
+                barRel += 1
+            }
+        }
+        return out
+    }
+}

@@ -53,6 +53,7 @@
         <span class="next-tag" id="next-tag">Next bar</span>
         <div class="beats" id="beats-preview" aria-label="Beats from the next bar"></div>
       </div>
+      <div class="poly-row" id="poly-row" role="img" aria-label="Cross rhythm" hidden></div>
       <p class="gap-status" id="gap-status" hidden>Silent bar · keep going</p>
       <p class="hint">Tap a beat to change its accent: strong, group, normal, silent.</p>
     </section>
@@ -66,6 +67,11 @@
       <fieldset class="field"><legend>Meter</legend><div class="chips" id="meter-chips"></div></fieldset>
       <fieldset class="field"><legend>Subdivision</legend><div class="chips" id="sub-chips"></div></fieldset>
       <fieldset class="field" id="swing-field"><legend>Swing</legend><div class="chips" id="swing-chips"></div></fieldset>
+      <fieldset class="field" id="poly-field">
+        <legend>Cross rhythm</legend>
+        <div class="chips" id="poly-chips"></div>
+        <p class="hint" id="poly-summary">Off</p>
+      </fieldset>
       <fieldset class="field">
         <legend>Gap click</legend>
         <div class="chips" id="gap-chips"></div>
@@ -321,6 +327,53 @@
     <p class="hint" id="me-status" role="status" aria-live="polite"></p>
   </section>
 
+  <!-- Cross rhythm: N notes in the time of M beats, on their own sound. Changes apply as you make them. -->
+  <section class="popover poly-editor" id="poly-editor" role="dialog" aria-modal="false" aria-labelledby="pe-title" hidden>
+    <div class="popover-head">
+      <h2 id="pe-title" tabindex="-1">Cross rhythm</h2>
+      <button type="button" class="btn primary" id="pe-done">Done</button>
+    </div>
+    <div class="me-readout" aria-live="polite">
+      <strong id="pe-readout">3:4</strong>
+      <span id="pe-readout-sub">3 notes in the time of 4 beats</span>
+    </div>
+    <div class="me-fields">
+      <fieldset class="field">
+        <legend>Notes</legend>
+        <div class="me-stepper">
+          <button type="button" class="btn" id="pe-notes-down" aria-label="One fewer note">−</button>
+          <button type="button" class="btn me-beats" id="pe-notes" aria-label="Notes in the cycle. Tap to type a number.">3</button>
+          <button type="button" class="btn" id="pe-notes-up" aria-label="One more note">+</button>
+        </div>
+      </fieldset>
+      <fieldset class="field">
+        <legend>In the time of (beats)</legend>
+        <div class="me-stepper">
+          <button type="button" class="btn" id="pe-beats-down" aria-label="One fewer beat">−</button>
+          <button type="button" class="btn me-beats" id="pe-beats" aria-label="Beats the cycle lasts. Tap to type a number.">4</button>
+          <button type="button" class="btn" id="pe-beats-up" aria-label="One more beat">+</button>
+        </div>
+      </fieldset>
+    </div>
+    <fieldset class="field">
+      <legend>Sound</legend>
+      <div class="chips kit-list" id="pe-sound-chips"></div>
+    </fieldset>
+    <div class="field">
+      <span class="label" id="pe-volume-label">Cross rhythm volume</span>
+      <div class="volume">
+        <input type="range" id="pe-volume" min="0" max="100" step="1" value="66" aria-labelledby="pe-volume-label">
+        <output id="pe-volume-out" for="pe-volume">66</output>
+      </div>
+    </div>
+    <p class="hint">The first note of each cycle is accented. The pattern starts again on every bar line, so a bar that is not a whole number of cycles ends on a cut-off one. Silent in the count-in and in silent bars.</p>
+    <div class="popover-actions">
+      <button type="button" class="btn" id="pe-hear">Hear two bars</button>
+      <button type="button" class="btn danger" id="pe-off">Turn off</button>
+    </div>
+    <p class="hint" id="pe-status" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>
@@ -362,6 +415,12 @@
         <fieldset class="field"><legend>Meter</legend><div class="chips" id="meter-chips-sheet"></div></fieldset>
         <fieldset class="field"><legend>Subdivision</legend><div class="chips" id="sub-chips-sheet"></div></fieldset>
         <fieldset class="field"><legend>Swing</legend><div class="chips" id="swing-chips-sheet"></div><p class="hint" id="swing-note-sheet"></p></fieldset>
+        <fieldset class="field">
+          <legend>Cross rhythm</legend>
+          <div class="chips" id="poly-chips-sheet"></div>
+          <p class="hint" id="poly-summary-sheet">Off</p>
+          <p class="hint">A second click that plays evenly spaced notes against the beat, on its own sound, started again every bar.</p>
+        </fieldset>
         <fieldset class="field">
           <legend>Gap click</legend>
           <div class="chips" id="gap-chips-sheet"></div>

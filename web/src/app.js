@@ -142,7 +142,7 @@
         countInMode: settings.countInMode, countInBars: settings.countInBars, tempoChange: settings.tempoChange, tempoChangeV: 2, sound: settings.sound, volume: settings.volume,
         accentStyle: settings.accentStyle, countInSound: settings.countInSound, subVolume: settings.subVolume,
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
-        workspace: settings.workspace, phoneTab: settings.phoneTab, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
+        workspace: settings.workspace, phoneTab: settings.phoneTab, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
         gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
@@ -184,6 +184,11 @@
     concept: CONCEPTS.some((c) => c.id === stored.concept) ? stored.concept : "d",
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
+    // Cross rhythm (D-047): `polyNotes` evenly spaced notes in the time of `polyBeats` beats, restarted each bar.
+    polyOn: stored.polyOn === true,
+    polyNotes: Number.isInteger(stored.polyNotes) && stored.polyNotes >= 1 && stored.polyNotes <= 16 ? stored.polyNotes : 3,
+    polyBeats: Number.isInteger(stored.polyBeats) && stored.polyBeats >= 1 && stored.polyBeats <= 16 ? stored.polyBeats : 4,
+    polySound: typeof stored.polySound === "string" ? stored.polySound : "agogo",
     // iPhone layout: which Click-workspace tab is showing (D-044).
     phoneTab: ["now", "songs", "groove"].includes(stored.phoneTab) ? stored.phoneTab : "now",
     // Gap click (plan §07): off / cycle (play N bars, M silent) / random (seeded).
@@ -234,7 +239,7 @@
   // Notes per preset ("song"), kept apart from the preset values so editing them
   // never marks a preset as edited.
   const presetNotes = stored.presetNotes && typeof stored.presetNotes === "object" ? stored.presetNotes : {};
-  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix"];
+  const PRESET_FIELDS = ["bpm", "meterId", "accents", "subdivision", "swing", "sound", "countInMode", "countInBars", "gapMode", "gapPlay", "gapMute", "gapPercent", "gapSeed", "grooveOn", "grooveId", "grooveLanes", "mix", "polyOn", "polyNotes", "polyBeats", "polySound"];
   const presets = Array.isArray(stored.presets) ? stored.presets : [
     { id: "p-quick", name: "Quick Click", bpm: 120, meterId: "4/4", accents: null, subdivision: 1, sound: "wood", countInMode: "every", countInBars: 1 },
     { id: "p-pedal", name: "Double pedal eighths", bpm: 130, meterId: "4/4", accents: null, subdivision: 2, sound: "wood", countInMode: "every", countInBars: 1 },
@@ -251,7 +256,7 @@
     soundingPattern: null, catchingUp: false,
     worker: null, fallbackTimer: null, lastTick: 0,
     wakeLock: null, runStartPerf: 0, hiddenAt: null, missedAtHide: 0,
-    bus: null, drums: null, grooveVisual: [], openHat: null,
+    bus: null, drums: null, grooveVisual: [], openHat: null, polyVisual: [], polyCfg: null, polyNext: null,
     clockRef: null, currentUnit: -1, currentRole: null, currentBar: null, countInBars: 0,
   };
   const stats = freshStats();
@@ -508,6 +513,10 @@
       else eng.plan = T.PlaybackPlan.click({ pattern, tempo, countInBars: countIn, startTime: eng.ctx.currentTime + START_DELAY, gaps: currentGaps() });
       eng.scheduledUntil = eng.plan.startTime;
       eng.visual = [];
+      eng.polyVisual = [];
+      eng.polyNext = null;
+      eng.polyCfg = polySnapshot();
+      if (eng.polyCfg.on) kitBuffers(eng.polyCfg.sound); // decode now, not in the middle of a bar
       eng.pending = null;
       eng.queued = null;
       eng.nowNote = null;
@@ -537,6 +546,9 @@
     for (const src of eng.sources) { try { src.stop(); } catch { /* already stopped */ } }
     eng.sources.clear();
     eng.visual = [];
+    eng.polyVisual = [];
+    eng.polyNext = null;
+    if (typeof lightPoly === "function") lightPoly(-1);
     eng.openHat = null;
     if (typeof clearGrooveStep === "function" && eng.grooveVisual) clearGrooveStep();
     eng.pending = null;
@@ -684,6 +696,7 @@
       stats.minHeadroom = Math.min(stats.minHeadroom, e.time - now);
     }
     if (grooveSounds()) scheduleGroove(from, to);
+    schedulePoly(from, to);
     eng.scheduledUntil = to;
   }
 
@@ -967,6 +980,9 @@
         const t = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
         if ($("cc-length").textContent !== t) $("cc-length").textContent = t;
       }
+      let crossNote = null;
+      while (eng.polyVisual.length && eng.polyVisual[0].time <= t) crossNote = eng.polyVisual.shift();
+      if (crossNote) lightPoly(crossNote.index);
       let step = null;
       while (eng.grooveVisual.length && eng.grooveVisual[0].time <= t) step = eng.grooveVisual.shift();
       if (step) showGrooveStep(step.step);
@@ -1107,6 +1123,7 @@
     };
     chip(["swing-chips", "swing-chips-sheet"], SWING_CHOICES, (x) => x.id === settings.swing, pickSwing);
     renderMeterEditor();
+    renderPoly();
     const applies = swingApplies();
     $("swing-field").hidden = !applies;
     $("swing-note-sheet").textContent = applies
@@ -1999,6 +2016,7 @@
     else { $("rail-practice").setAttribute("aria-current", "page"); $("rail-click").removeAttribute("aria-current"); }
     setStatus(eng.status);
     renderPractice();
+    renderPoly(); // the cross-rhythm dots belong to the Click workspace
     saveStore();
   }
 
@@ -2112,8 +2130,9 @@
   const snapshot = () => Object.fromEntries(PRESET_FIELDS.map((k) => [k, settings[k] === undefined || settings[k] === null ? null : JSON.parse(JSON.stringify(settings[k]))]));
   // Presets saved before a field existed get its default (gaps off); the random
   // pattern number only matters when the preset has one.
-  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false };
-  const presetValue = (p, k) => (p[k] !== undefined ? p[k] : PRESET_DEFAULTS[k]);
+  const PRESET_DEFAULTS = { gapMode: "off", gapPlay: 2, gapMute: 2, gapPercent: 30, swing: 50, grooveOn: false, polyOn: false, polyNotes: 3, polyBeats: 4, polySound: "agogo" };
+  // A song saved before a mixer channel existed fills in that channel's default.
+  const presetValue = (p, k) => (k === "mix" && p.mix ? cleanMix(p.mix) : p[k] !== undefined ? p[k] : PRESET_DEFAULTS[k]);
   const samePreset = (p) => PRESET_FIELDS.every((k) => presetValue(p, k) === undefined || JSON.stringify(presetValue(p, k) ?? null) === JSON.stringify(settings[k] ?? null));
   const currentPreset = () => presets.find((p) => p.id === settings.presetId) || null;
   function presetSummary(p) {
@@ -2298,7 +2317,7 @@
       const v = presetValue(p, k);
       if (v !== undefined) settings[k] = v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
     }
-    if (!settings.mix) settings.mix = defaultMix();
+    settings.mix = settings.mix ? cleanMix(settings.mix) : defaultMix();
     // A song can name a sound you have since deleted (or that isn't on this device).
     if (!allSounds().some((k) => k.id === settings.sound)) settings.sound = "wood";
     settings.presetId = p.id;
@@ -2418,6 +2437,7 @@
     me.removeArmed = false;
     if (!$("settings").hidden) closeSettings();
     closePresets();
+    closePolyEditor();
     me.open = true;
     $("meter-editor").hidden = false;
     renderSetup();
@@ -2531,6 +2551,189 @@
     saveStore(); renderSetup();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && me.open && $("keypad").hidden) closeMeterEditor(); });
+
+  // ---------- cross rhythm (a polyrhythm layer, D-047) ----------
+  // `polyNotes` evenly spaced notes in the time of `polyBeats` beats, started again on every
+  // bar line, on their own sound and mixer channel. The first note of each cycle is accented.
+  // Changes made while playing land on the next bar line.
+  const POLY_PRESETS = [{ notes: 3, beats: 2 }, { notes: 3, beats: 4 }, { notes: 4, beats: 3 }, { notes: 5, beats: 4 }, { notes: 7, beats: 4 }];
+  const POLY_MAX = 16;
+  const polyActive = () => settings.polyOn && settings.workspace !== "practice" && !rt.active;
+  const polySnapshot = () => ({ on: polyActive(), notes: settings.polyNotes, beats: settings.polyBeats, sound: settings.polySound });
+  /** Notes that start inside one bar of the current meter. */
+  function polyPerBar(meter = currentMeter()) {
+    const period = (settings.polyBeats * meter.defaultBeatUnit) / settings.polyNotes;
+    return Math.ceil((meter.num * meter.unitWhole) / period - 1e-9);
+  }
+  function emitPoly(cfg, from, to) {
+    if (!cfg || !cfg.on || !(to > from)) return;
+    const kit = kitBuffers(cfg.sound), ctx = eng.ctx;
+    for (const h of eng.plan.polyEventsIn(from, to, { notes: cfg.notes, beats: cfg.beats })) {
+      const src = ctx.createBufferSource();
+      src.buffer = pickTake(kit, h.level === 2 ? L.downbeat : L.normal);
+      src.connect(eng.bus.poly.in);
+      src.start(h.time);
+      eng.sources.add(src);
+      src.onended = () => eng.sources.delete(src);
+      eng.polyVisual.push({ time: h.time, index: h.index });
+    }
+  }
+  function schedulePoly(from, to) {
+    if (!eng.polyCfg && !eng.polyNext) return;
+    if (eng.polyNext) {
+      const pos = eng.plan.firstBoundaryAtOrAfter(from, "bar");
+      const at = pos ? eng.plan.timeOf(pos) : null;
+      if (at !== null && at < to) {
+        emitPoly(eng.polyCfg, from, at);
+        eng.polyCfg = eng.polyNext;
+        eng.polyNext = null;
+        emitPoly(eng.polyCfg, at, to);
+        return;
+      }
+    }
+    emitPoly(eng.polyCfg, from, to);
+  }
+  /** Something about the cross rhythm changed: while playing it lands on the next bar line. */
+  function onPolyChanged() {
+    if (isRunning()) eng.polyNext = polySnapshot();
+    if (eng.ctx && polyActive()) kitBuffers(settings.polySound);
+  }
+  function lightPoly(index) {
+    const row = $("poly-row");
+    if (!row || row.hidden) return;
+    for (const dot of row.children) dot.dataset.on = String(Number(dot.dataset.i) === index);
+  }
+  function polySummary() {
+    if (!settings.polyOn) return "Off";
+    const n = settings.polyNotes, b = settings.polyBeats;
+    return `${n} ${n === 1 ? "note" : "notes"} in the time of ${b} ${b === 1 ? "beat" : "beats"} · ${polyPerBar()} a bar`;
+  }
+  function renderPoly() {
+    const isPreset = (x) => x.notes === settings.polyNotes && x.beats === settings.polyBeats;
+    const items = [{ id: "off", label: "Off", spoken: "Cross rhythm off" }]
+      .concat(POLY_PRESETS.map((x) => ({ ...x, id: `${x.notes}:${x.beats}`, label: `${x.notes} over ${x.beats}`, spoken: `${x.notes} notes over ${x.beats} beats` })));
+    if (settings.polyOn && !POLY_PRESETS.some(isPreset)) {
+      items.push({ id: `${settings.polyNotes}:${settings.polyBeats}`, notes: settings.polyNotes, beats: settings.polyBeats, label: `${settings.polyNotes} over ${settings.polyBeats}`, spoken: `${settings.polyNotes} notes over ${settings.polyBeats} beats` });
+    }
+    items.push({ id: "__custom", label: "Custom…", spoken: "Custom cross rhythm: set the notes and beats" });
+    const on = (x) => (x.id === "off" ? !settings.polyOn : x.id !== "__custom" && settings.polyOn && isPreset(x));
+    chip(["poly-chips", "poly-chips-sheet"], items, on, (x) => {
+      if (x.id === "__custom") { openPolyEditor(); return; }
+      if (x.id === "off") settings.polyOn = false;
+      else { settings.polyOn = true; settings.polyNotes = x.notes; settings.polyBeats = x.beats; }
+      onPolyChanged();
+    });
+    for (const id of ["poly-summary", "poly-summary-sheet"]) { const el = $(id); if (el) el.textContent = polySummary(); }
+    // A dot for every note in the bar, lit as it sounds.
+    const row = $("poly-row");
+    const perBar = polyPerBar();
+    const show = settings.polyOn && settings.workspace === "click" && perBar <= 48;
+    row.hidden = !show;
+    if (!show) { row.textContent = ""; row.dataset.key = ""; }
+    else {
+      const key = `${perBar}:${settings.polyNotes}`;
+      if (row.dataset.key !== key) {
+        row.dataset.key = key;
+        row.textContent = "";
+        for (let i = 0; i < perBar; i++) {
+          const d = document.createElement("span");
+          d.className = "poly-dot";
+          d.dataset.i = String(i);
+          d.dataset.accent = String(i % settings.polyNotes === 0);
+          row.append(d);
+        }
+      }
+      row.setAttribute("aria-label", `Cross rhythm: ${polySummary()}`);
+    }
+    renderPolyEditor();
+  }
+
+  const pe = { open: false, lastFocus: null };
+  function openPolyEditor() {
+    if (settings.workspace !== "click") return;
+    pe.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets();
+    closeMeterEditor();
+    if (!settings.polyOn) { settings.polyOn = true; onPolyChanged(); saveStore(); }
+    pe.open = true;
+    $("poly-editor").hidden = false;
+    renderSetup();
+    $("pe-title").focus({ preventScroll: true });
+  }
+  function closePolyEditor() {
+    if (!pe.open) return;
+    pe.open = false;
+    $("poly-editor").hidden = true;
+    const back = pe.lastFocus && document.contains(pe.lastFocus) && pe.lastFocus.offsetParent ? pe.lastFocus
+      : [...document.querySelectorAll("#poly-chips .chip, #poly-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Custom"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  function renderPolyEditor() {
+    if (!pe.open) return;
+    $("pe-readout").textContent = `${settings.polyNotes}:${settings.polyBeats}`;
+    $("pe-readout-sub").textContent = polySummary();
+    $("pe-notes").textContent = String(settings.polyNotes);
+    $("pe-beats").textContent = String(settings.polyBeats);
+    $("pe-notes-down").disabled = settings.polyNotes <= 1;
+    $("pe-notes-up").disabled = settings.polyNotes >= POLY_MAX;
+    $("pe-beats-down").disabled = settings.polyBeats <= 1;
+    $("pe-beats-up").disabled = settings.polyBeats >= POLY_MAX;
+    const sounds = allSounds().map((k) => ({ id: k.id, label: k.label, note: k.recorded ? "recorded" : "synthesized" }));
+    renderChips($("pe-sound-chips"), sounds, (k) => k.id === settings.polySound, (k) => {
+      settings.polySound = k.id;
+      onPolyChanged();
+      if (!isRunning()) previewPoly();
+    });
+    const vol = settings.mix.poly.v;
+    if (Number($("pe-volume").value) !== vol) $("pe-volume").value = String(vol);
+    $("pe-volume-out").textContent = String(vol);
+    $("pe-status").textContent = isRunning() ? "While playing, a change lands on the next bar." : "";
+  }
+  function peSet(key, n) {
+    n = Math.min(POLY_MAX, Math.max(1, Math.round(n)));
+    if (n === settings[key]) return;
+    settings[key] = n;
+    onPolyChanged(); renderSetup(); saveStore();
+  }
+  /** Two bars of the click with the cross rhythm on top, at the current tempo. Only while stopped. */
+  let polyPreviewSources = [];
+  async function previewPoly() {
+    if (isRunning()) return;
+    try {
+      setAudioSession();
+      ensureAudio();
+      if (eng.ctx.state !== "running") await eng.ctx.resume();
+      if (eng.ctx.state !== "running" || isRunning()) return;
+      for (const src of polyPreviewSources) { try { src.stop(); } catch { /* done */ } }
+      polyPreviewSources = [];
+      const ctx = eng.ctx;
+      const plan = T.PlaybackPlan.click({ pattern: currentPattern(), tempo: currentTempo(), startTime: ctx.currentTime + 0.08 });
+      const end = plan.startTimeOfBar(2);
+      const click = kitBuffers(settings.sound), cross = kitBuffers(settings.polySound);
+      const play = (buf, dest, time) => { const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dest); src.start(time); polyPreviewSources.push(src); };
+      for (const e of plan.eventsIn(plan.startTime, end)) play(pickTake(click, e.level), e.level === L.sub ? eng.subGain : eng.bus.click.in, e.time);
+      for (const h of plan.polyEventsIn(plan.startTime, end, { notes: settings.polyNotes, beats: settings.polyBeats })) play(pickTake(cross, h.level === 2 ? L.downbeat : L.normal), eng.bus.poly.in, h.time);
+    } catch (e) { log(`Preview failed: ${e.message}`, "warn"); }
+  }
+  $("pe-done").addEventListener("click", closePolyEditor);
+  $("pe-hear").addEventListener("click", () => { if (!isRunning()) previewPoly(); });
+  $("pe-off").addEventListener("click", () => { settings.polyOn = false; onPolyChanged(); saveStore(); closePolyEditor(); renderSetup(); });
+  for (const [key, name] of [["polyNotes", "notes"], ["polyBeats", "beats"]]) {
+    $(`pe-${name}-down`).addEventListener("click", () => peSet(key, settings[key] - 1));
+    $(`pe-${name}-up`).addEventListener("click", () => peSet(key, settings[key] + 1));
+    $(`pe-${name}`).addEventListener("click", () => openKeypad({
+      title: name === "notes" ? "Notes in the cycle" : "Beats the cycle lasts", value: settings[key], min: 1, max: POLY_MAX, decimals: 0, unit: "", anchor: $(`pe-${name}`), onSet: (v) => peSet(key, v),
+    }));
+  }
+  $("pe-volume").addEventListener("input", (e) => {
+    settings.mix = { ...settings.mix, poly: { ...settings.mix.poly, v: Number(e.target.value) } };
+    $("pe-volume-out").textContent = String(settings.mix.poly.v);
+    applyMix();
+    renderMixer();
+    saveStore();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pe.open && $("keypad").hidden) closePolyEditor(); });
 
   // Short confirmations (HIG › Feedback: confirm significant actions).
   let toastTimer = null;
@@ -3222,10 +3425,12 @@
   const CHANNELS = [
     { id: "click", label: "Click" }, { id: "kick", label: "Kick" }, { id: "snare", label: "Snare" },
     { id: "hat", label: "Hats" }, { id: "shaker", label: "Shaker" }, { id: "tamb", label: "Tamb" },
+    { id: "poly", label: "Cross" },
   ];
   const MIX_DEFAULTS = {
     click: { v: 80, p: 0, m: false }, kick: { v: 80, p: 0, m: false }, snare: { v: 72, p: 0, m: false },
     hat: { v: 58, p: 15, m: false }, shaker: { v: 52, p: -30, m: false }, tamb: { v: 52, p: 30, m: false },
+    poly: { v: 66, p: 35, m: false },
   };
   const defaultMix = () => JSON.parse(JSON.stringify(MIX_DEFAULTS));
   function cleanMix(m) {

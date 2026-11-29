@@ -454,3 +454,22 @@ Portrait phone, iPad and the Clean layout are unchanged.
   while it is current. Practice routines use the saved ones.
 - Swift: `Meter.identifier`, `Meter(identifier:)` and `Meter.groupingSuggestions`, tested
   with the same cases and order as the web core.
+
+## D-047 — Cross rhythm (polyrhythm layer)
+A second click layer that plays `N` evenly spaced notes in the time of `M` tempo beats
+(3 over 4, 3 over 2, 5 over 4, 7 over 4, 4 over 3, or any 1–16 over 1–16), on its own
+sound and its own mixer channel ("Cross").
+- **Model:** the pattern starts again on every bar line; the first note of each cycle is
+  accented, the others are normal; "beats" are tempo beats (a dotted quarter in 6/8). 3 over 4
+  in 4/4 is three notes a bar; 3 over 2 is a hemiola (six notes a bar, an accent on every
+  third); a bar that is not a whole number of cycles ends on a cut-off cycle (7/8 with 3 over 2
+  has 11 notes). Restarting each bar keeps it correct under tempo and meter changes.
+- **Timing:** `polyEventsIn` (web) and `polyHits` (Swift) work like the groove layer: exact,
+  following the tempo, silent in the count-in and gap bars, adjacent windows never repeat or
+  skip a note. Same frames in both cores.
+- **App:** Click engine and Settings › Click get a Cross rhythm row (Off, five presets, Custom…).
+  Custom… opens an editor: notes and beats (steppers or the number pad), the sound (any kit,
+  default Agogo: high bell on the cycle's first note), its volume, "Hear two bars". A dot for
+  every note in the bar lights under the beat pads. A change while playing lands on the next
+  bar line. Saved with songs; not played in Practice.
+- Songs saved before the Cross mixer channel existed fill in its default.

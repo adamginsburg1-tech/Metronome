@@ -447,3 +447,18 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   routines offer the saved meters; 32 beats lay out and the + is disabled; axe 0
   violations with the editor open; fits at iPad, portrait iPhone (scrolls inside, Start
   and tabs still visible) and landscape iPhone.
+
+## Cross rhythm (D-047)
+- **Node:** 58 tests pass (7 new `polyEventsIn`: 3 over 4 in 4/4 at 120 → 0, 0.667, 1.333 s per
+  bar with an accent on the first; 3 over 2 hemiola; windows never repeat or skip; silent in the
+  count-in and gap bars; follows a tempo change at a bar line; 6/8 counts the dotted beat; 7/8
+  with 3 over 2 gives 11 notes and restarts on the next bar).
+- **Swift:** 91 tests, 0 failures, no warnings (8 new `PolyrhythmTests` with the same cases,
+  checked in frames at 48 kHz).
+- **Audio engine (browser, start times captured from Web Audio):** at 120 BPM with 3 over 4 the
+  wood click runs every 0.5 s and the Agogo notes at 0.161, 0.827, 1.494, 2.161, 2.827 s: the
+  accent lands on every bar line with the main downbeat, the others 0.667 s apart.
+- **Browser:** presets, custom 6 over 12, typed on the number pad, sound change, volume,
+  "Hear two bars"; a change while playing lands on the next bar; the dots light in turn; saved
+  with a song; survives reload; Practice plays no cross notes; groove plus cross rhythm plays;
+  axe 0 violations with the editor open; editor fits at iPad, iPhone portrait and landscape.

@@ -421,3 +421,69 @@ test("grouping suggestions cover the usual choices", () => {
   assert.ok(names(8).includes("3+3+2") && names(8).includes("2+3+3") && names(8).includes("4+4"));
   assert.ok(names(32).length <= 10 && new Set(names(32)).size === names(32).length);
 });
+
+// ---- cross rhythms (polyEventsIn) ----
+const polyTimes = (plan, poly, t0, t1) => plan.polyEventsIn(t0, t1, poly).map((e) => Math.round(e.time * 1e6) / 1e6);
+const clickPlan = (meter, bpm, opts = {}) => T.PlaybackPlan.click({
+  pattern: T.makePattern({ meter, subdivision: opts.subdivision || 1 }), tempo: T.makeTempo(bpm, meter.defaultBeatUnit), startTime: 0, ...opts.plan,
+});
+
+test("3 over 4 in 4/4 spreads three notes across each bar", () => {
+  const plan = clickPlan(T.makeMeter(4, 4), 120); // a bar is 2 s
+  const events = plan.polyEventsIn(0, 4, { notes: 3, beats: 4 });
+  assert.deepEqual(events.map((e) => Math.round(e.time * 1e6) / 1e6), [0, 0.666667, 1.333333, 2, 2.666667, 3.333333]);
+  assert.deepEqual(events.map((e) => e.bar), [0, 0, 0, 1, 1, 1]);
+  assert.deepEqual(events.map((e) => e.level), [2, 1, 1, 2, 1, 1]);
+});
+
+test("3 over 2 is a hemiola: six notes a bar, an accent on every third", () => {
+  const plan = clickPlan(T.makeMeter(4, 4), 120);
+  const events = plan.polyEventsIn(0, 2, { notes: 3, beats: 2 });
+  assert.deepEqual(events.map((e) => Math.round(e.time * 1e6) / 1e6), [0, 0.333333, 0.666667, 1, 1.333333, 1.666667]);
+  assert.deepEqual(events.map((e) => e.level), [2, 1, 1, 2, 1, 1]);
+  assert.deepEqual(events.map((e) => e.index), [0, 1, 2, 3, 4, 5]);
+});
+
+test("cross-rhythm windows never repeat or skip a note", () => {
+  const plan = clickPlan(T.makeMeter(7, 8, [2, 2, 3]), 180, { plan: { countInBars: 1 } });
+  const poly = { notes: 5, beats: 3 };
+  const whole = plan.polyEventsIn(0, 30, poly);
+  const chunked = [];
+  for (let t = 0; t < 30; t += 0.137) chunked.push(...plan.polyEventsIn(t, Math.min(30, t + 0.137), poly));
+  assert.equal(chunked.length, whole.length);
+  assert.deepEqual(chunked.map((e) => e.time), whole.map((e) => e.time));
+  assert.ok(whole.length > 20);
+});
+
+test("cross-rhythm notes are silent in the count-in and in gap bars", () => {
+  const plan = clickPlan(T.makeMeter(4, 4), 120, { plan: { countInBars: 1, gaps: { mode: "cycle", play: 1, mute: 1 } } });
+  const events = plan.polyEventsIn(0, 10, { notes: 3, beats: 4 });
+  // 1 count-in bar (0–2 s), then music bars: bar 0 plays (2–4 s), bar 1 is a gap (4–6 s),
+  // bar 2 plays (6–8 s), bar 3 is a gap (8–10 s)
+  assert.deepEqual([...new Set(events.map((e) => e.bar))], [0, 2]);
+  assert.ok(events.every((e) => e.time >= 2));
+});
+
+test("cross-rhythm notes follow a tempo change", () => {
+  const meter = T.makeMeter(4, 4);
+  let plan = clickPlan(meter, 120);
+  plan = plan.changingTempoAt(T.makeTempo(60), { bar: 1, grid: 0 });
+  const times = polyTimes(plan, { notes: 4, beats: 4 }, 0, 6);
+  // bar 0 at 120 BPM: a note every 0.5 s; bar 1 starts at 2 s at 60 BPM: a note every second
+  assert.deepEqual(times, [0, 0.5, 1, 1.5, 2, 3, 4, 5]);
+});
+
+test("compound meters count the dotted beat", () => {
+  const meter = T.makeMeter(6, 8);
+  const plan = clickPlan(meter, 60); // dotted-quarter beat = 1 s; a bar is 2 s
+  assert.deepEqual(polyTimes(plan, { notes: 3, beats: 2 }, 0, 4), [0, 0.666667, 1.333333, 2, 2.666667, 3.333333]);
+});
+
+test("a bar that is not a whole number of cycles ends on a cut-off cycle", () => {
+  const plan = clickPlan(T.makeMeter(7, 8, [2, 2, 3]), 120); // beat = an eighth at 120 per minute: 0.5 s, a bar is 3.5 s
+  const events = plan.polyEventsIn(0, 3.5, { notes: 3, beats: 2 }); // 3 notes in 2 eighths: a note every 1/3 s
+  assert.equal(events.length, 11, "3.5 s / (1/3 s) = 10.5, so the 11th note starts and the cycle is cut off");
+  assert.deepEqual(events.slice(0, 4).map((e) => e.level), [2, 1, 1, 2]);
+  assert.ok(events.every((e) => e.time < 3.5));
+  assert.equal(plan.polyEventsIn(3.5, 7, { notes: 3, beats: 2 })[0].index, 0, "the next bar starts a fresh cycle");
+});

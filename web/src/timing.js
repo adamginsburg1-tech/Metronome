@@ -388,6 +388,49 @@
       return out;
     }
 
+    /**
+     * Cross-rhythm notes (D-047): `notes` evenly spaced notes in the time of `beats`
+     * tempo beats, started again on every bar line. 3 over 4 in 4/4 is three notes a
+     * bar; 3 over 2 is a triplet-feel hemiola (six notes a bar, an accent on every
+     * third). A bar that is not a whole number of cycles ends on a cut-off cycle.
+     * Follows the tempo exactly like grooves; silent in the count-in and gap bars.
+     * Returns { time, bar, index, level (2 = first note of a cycle, 1 = the rest), segment }.
+     */
+    polyEventsIn(t0, t1, poly) {
+      const out = [];
+      if (!(t1 > t0) || !poly) return out;
+      const { notes, beats } = poly;
+      for (let i = 0; i < this._r.length; i++) {
+        const r = this._r[i];
+        if (r.segment.role !== "music") continue;
+        const end = r.count === Infinity ? Infinity : r.anchor + r.count * r.step;
+        if (end <= t0) continue;
+        if (r.anchor >= t1) break;
+        const p = r.segment.pattern;
+        const per = p.eventsPerBar;
+        const period = (beats * r.segment.tempo.beatUnit) / notes;      // whole notes between notes
+        const perBar = Math.ceil((per * p.stepWhole) / period - 1e-9);   // notes that start inside a bar
+        const between = period / p.stepWhole;                             // click steps between notes
+        const first = Math.max(0, Math.floor(((t0 - r.anchor) / r.step + r.startGrid) / per) - 1);
+        for (let barRel = first; ; barRel++) {
+          if (barRel * per - r.startGrid >= r.count - 1e-9) break;
+          if (r.anchor + (barRel * per - r.startGrid) * r.step >= t1) break;
+          for (let j = 0; j < perBar; j++) {
+            const u = barRel * per + j * between;                          // click steps from the first bar line
+            if (u < r.startGrid - 1e-9) continue;
+            if (u - r.startGrid >= r.count - 1e-9) break;
+            const t = r.anchor + (u - r.startGrid) * r.step;
+            if (t >= t1) break;
+            if (t < t0) continue;
+            const bar = r.firstBar + barRel;
+            if (this.isGapBar(bar)) continue;
+            out.push({ time: t, bar, index: j, level: j % notes === 0 ? 2 : 1, segment: i });
+          }
+        }
+      }
+      return out;
+    }
+
     /** Time of a position {bar, grid}; null if outside the plan. */
     timeOf(pos) {
       const loc = this._locate(pos);
