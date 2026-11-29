@@ -512,3 +512,25 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   (stop; next ready with its tempo loaded; play next, which rolled Song A → Song B → a plain click);
   pause and resume in section two; survives reload and the backup; axe 0 violations with the editor
   open; fits at iPad, iPhone portrait and landscape.
+
+## Timing feedback from the microphone (D-051)
+- **Node:** 92 tests pass (10 `onset`, 14 `feedback`): strokes found within 2 ms at 48 and 44.1 kHz
+  and from any stream position; soft and loud strokes; 80 ms apart found, 40 ms apart merged, a
+  shorter refractory time separates them; no strokes from steady noise, 60/120 Hz hum or silence;
+  strokes over background noise; sensitivity low vs high; the warm-up after opening; the worklet text
+  runs against stubbed worklet globals and finds a stroke. Matching: nearest grid note with exact
+  offsets, silenced beats and silent bars in the grid, between-note strokes unmatched, doubled
+  strokes, count-in skipped, subdivisions; statistics: mean, spread, pocket share, histogram (widening),
+  drift (12 ms per bar recovered as 12.0), and the silent-bar analysis (slide, drift, return).
+- **Browser with a simulated microphone** (Chromium fake audio device playing a recording of
+  strokes): the microphone opens as an AudioWorklet; the setup lamp and level meter follow the
+  strokes; against a 120 BPM click, 12 of 12 strokes found with a spread of ±2 ms; a recording that
+  drifts 5 ms a beat reports "dragged by about 19.8 ms every bar" (set up as 20); a gap-click run
+  reports click bars, silent bars and the return; Calibrate measures 8 of 8 and saves/edits the
+  delay; a silent room is refused with a clear message and leaves the delay alone; a refused
+  microphone and a browser without one each give the right message and the click keeps playing.
+- **Layout and accessibility:** axe 0 violations with the live needle, the setup panel and the
+  report open; the panels fit at iPad, iPhone portrait and landscape without overflow.
+- **Not tested:** a real microphone and drum (input delay, noise, other sounds); Safari's
+  AudioWorklet and play-and-record behaviour; Bluetooth; the claude.ai preview (which may forbid
+  the microphone).

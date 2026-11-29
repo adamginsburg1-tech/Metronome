@@ -16,6 +16,8 @@ const body = read("src/body.html");
 const timing = read("src/timing.js");
 const nosleep = read("src/vendor/nosleep-media.js");
 const sounds = read("src/sounds.js");
+const onset = read("src/onset.js");
+const feedback = read("src/feedback.js");
 // Recorded kits: processed WAVs from web/samples, inlined as base64 so the page
 // works offline and inside an artifact.
 const kitsIndex = JSON.parse(read("samples/kits.json"));
@@ -55,6 +57,12 @@ ${timing}
 </script>
 <script>
 ${sounds}
+</script>
+<script>
+${onset}
+</script>
+<script>
+${feedback}
 </script>
 <script>
 ${samplesScript}
@@ -97,6 +105,12 @@ ${timing}
 </script>
 <script>
 ${sounds}
+</script>
+<script>
+${onset}
+</script>
+<script>
+${feedback}
 </script>
 <script>
 ${samplesScript}

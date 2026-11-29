@@ -546,3 +546,40 @@ an optional **ramp to** a second tempo, meter and subdivision (up to 32 sections
   (Swift) build the same segments; `TransportController` plays a form, ends the song on its last bar
   (`songEndFrame`, `songTick`), reports the section and tempo being played, ignores tempo and pattern
   changes, and resumes from the section.
+
+## D-051 — Timing feedback from the microphone
+POCKET can listen while you play and tell you how you sat against the click.
+- **Detection (`src/onset.js`):** a dependency-free onset detector: the signal is high-passed,
+  its energy per ~0.7 ms hop is compared with a slowly following noise floor (smoothed, so mains
+  hum does not look like strokes) and with the hops just before it; a stroke is reported at the
+  first hop that jumps, its strength is the peak in the next ~3 ms, strokes inside 60 ms count as
+  one, and the first 300 ms after the microphone opens are ignored. It runs inside an
+  **AudioWorklet** (the same source as text), or on the page thread in a ScriptProcessor where
+  worklets are unavailable. Tested with synthetic recordings: within 2 ms, soft and loud strokes,
+  80 ms apart, over background noise, hum and silence, three sensitivities, 44.1 and 48 kHz.
+- **Matching (`src/feedback.js`):** each stroke is matched to the nearest note of the click's full
+  grid, including beats you silenced, subdivisions and silent (gap) bars, within 45% of the distance
+  to the neighbouring note (at most 200 ms); two strokes for one note leave the closer and an
+  "extra"; the count-in is skipped. Offsets are positive when late.
+- **Reading it:** a live needle under the beat pads (last offset, average of 8, spread of 16, hit
+  count; green within 15 ms, amber 30, red beyond, always with words too). When you stop, a
+  report: where you sit ("a touch behind the click"), spread ("tight, ±9 ms"), the share within
+  20 and 30 ms, speeding up or slowing down (ms per bar from a fitted line), a histogram that widens
+  to ±300 ms when most strokes are outside ±100, an average offset for every bar with silent bars
+  shaded, and for gap-click runs how far you slid through each silent stretch and how much you moved
+  when the click returned. The last 20 runs of 8 hits or more are kept with their numbers.
+- **Delay:** the time between the click being scheduled and the stroke reaching the program
+  (output delay plus input delay) is measured by Calibrate, which plays 8 clicks from the speaker and
+  takes the median delay, or typed in; it is taken off every stroke. Bluetooth headphones add a lot
+  and need their own value. Without it numbers carry a constant offset and the report says so.
+- **Click through headphones or speaker:** with the speaker the microphone also hears the click, so
+  a faint stroke right on a click (weaker than 2.2 times the echo measured in calibration) is ignored;
+  play louder than the click so hits count.
+- **Privacy and permission:** audio is analysed in the page and never stored or sent; only offsets are
+  kept. The raw microphone is requested (no echo cancelling, noise suppression or levelling, which
+  would blur strokes) when Listen is turned on or at Start. The audio session is set to play-and-record
+  while the microphone is open.
+- **Where it works:** a normal browser tab or the Home Screen app. The claude.ai artifact preview may
+  forbid the microphone to the page; POCKET then says so and the click carries on.
+- **Not done:** Swift port (the native app will capture with AVAudioEngine and can reuse the same
+  detector and statistics), listening in the cross rhythm or groove layers, per-hand detection.

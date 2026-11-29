@@ -83,6 +83,8 @@
   // Where a tempo change lands while playing. "now" = the next click (owner, 2026-11-26).
   const TEMPO_CHANGE = [{ id: "now", label: "Immediately" }, { id: "beat", label: "Next beat" }, { id: "bar", label: "Next bar" }];
   const SND = window.PocketSounds;
+  const ONSET = window.PocketOnset;
+  const FEEDBACK = window.PocketFeedback;
   // Recorded kits (CC0 samples bundled by web/build.mjs) first, then synthesized ones.
   const SAMPLE_KITS = (window.POCKET_SAMPLE_KITS || []).map((k) => ({ ...k, recorded: true }));
   const SYNTH_KITS = SND.KITS.map((k) => ({ ...k, recorded: false }));
@@ -149,6 +151,7 @@
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
         gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup, formOn: settings.formOn, formSections: settings.formSections, songEnd: settings.songEnd,
+        listenOn: settings.listenOn, micSensitivity: settings.micSensitivity, micMode: settings.micMode, micLatency: settings.micLatency, micEcho: settings.micEcho, timingLog: settings.timingLog,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
@@ -190,6 +193,13 @@
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
     lastBackup: typeof stored.lastBackup === "string" ? stored.lastBackup : null,
+    // Timing feedback (D-051): the microphone listens while the click plays.
+    listenOn: stored.listenOn === true,
+    micSensitivity: ["low", "medium", "high"].includes(stored.micSensitivity) ? stored.micSensitivity : "medium",
+    micMode: stored.micMode === "speaker" ? "speaker" : "headphones",
+    micLatency: Number.isFinite(stored.micLatency) && stored.micLatency >= 0 && stored.micLatency <= 500 ? stored.micLatency : null,
+    micEcho: Number.isFinite(stored.micEcho) && stored.micEcho > 0 ? stored.micEcho : null,
+    timingLog: Array.isArray(stored.timingLog) ? stored.timingLog.filter((x) => x && Number.isFinite(x.mean) && Number.isFinite(x.n)).slice(0, 20) : [],
     // Song form (D-050): sections with their own bars, tempo and meter, played one after the other.
     formOn: stored.formOn === true,
     formSections: cleanSections(stored.formSections),
@@ -450,7 +460,7 @@
   }
 
   function setAudioSession() {
-    const wanted = settings.playOnSilent ? "playback" : "auto";
+    const wanted = typeof mic !== "undefined" && mic.node ? "play-and-record" : settings.playOnSilent ? "playback" : "auto";
     try {
       if (navigator.audioSession && navigator.audioSession.type !== wanted) {
         navigator.audioSession.type = wanted;
@@ -521,6 +531,8 @@
       if (eng.ctx.state !== "running") await eng.ctx.resume();
       await track;
       if (eng.ctx.state !== "running") throw new Error(`audio is ${eng.ctx.state}`);
+      if (!isResume) micReset();
+      if (settings.listenOn && !mic.node) await openMic(true);
       const practice = settings.workspace === "practice";
       if (practice && !isResume) beginRoutine();
       const form = !practice && formActive() ? formStart(isResume) : (eng.form = null);
@@ -616,6 +628,7 @@
     if ((eng.status === "idle" || eng.status === "interrupted") && !reason) return;
     silence();
     stopSilentTrack();
+    micFinish();
     endTrainer();
     endForm();
     if (rt.active) endRoutine();
@@ -1008,6 +1021,7 @@
         const t = `${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
         if ($("cc-length").textContent !== t) $("cc-length").textContent = t;
       }
+      if (mic.node) micFrame(eng.ctx.currentTime);
       if (eng.form && formFrame(t, latest)) { requestAnimationFrame(frame); return; }
       if (eng.trainer) trainerFrame(t);
       let crossNote = null;
@@ -1019,6 +1033,7 @@
       if (rt.active && rt.current) $("pos-bar").textContent = `Stage ${rt.current.stage + 1}/${rt.stages.length}`;
       else $("pos-bar").textContent = eng.currentBar === null ? (eng.barOffset ? `Bar ${eng.barOffset + 1}` : "Bar –") : eng.currentBar < 0 ? `Count-in ${eng.currentBar + eng.countInBars + 1}` : `Bar ${eng.currentBar + eng.barOffset + 1}`;
     }
+    if (mic.node && !running) micUiFrame();
     requestAnimationFrame(frame);
   }
   const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -1158,6 +1173,7 @@
     renderPoly();
     renderTrainer();
     renderForm();
+    renderTiming();
     const applies = swingApplies();
     $("swing-field").hidden = !applies;
     $("swing-note-sheet").textContent = applies
@@ -2480,6 +2496,7 @@
     closePolyEditor();
     closeTrainerEditor();
     closeFormEditor();
+    closeTimingPanels();
     me.open = true;
     $("meter-editor").hidden = false;
     renderSetup();
@@ -2699,6 +2716,7 @@
     closeMeterEditor();
     closeTrainerEditor();
     closeFormEditor();
+    closeTimingPanels();
     if (!settings.polyOn) { settings.polyOn = true; onPolyChanged(); saveStore(); }
     pe.open = true;
     $("poly-editor").hidden = false;
@@ -2915,6 +2933,7 @@
     closeMeterEditor();
     closePolyEditor();
     closeFormEditor();
+    closeTimingPanels();
     if (!settings.trainerOn) { trainerEnable(); saveStore(); }
     te.open = true;
     $("trainer-editor").hidden = false;
@@ -3082,6 +3101,7 @@
     } else {
       // Roll into the next song: keep the audio session, load it, and start it with its count-in.
       silence();
+      micFinish();
       endForm();
       setStatus("idle");
       loadPreset(next);
@@ -3125,7 +3145,7 @@
     if (settings.workspace !== "click") return;
     fe.lastFocus = document.activeElement;
     if (!$("settings").hidden) closeSettings();
-    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeTimingPanels();
     if (!settings.formSections.length) settings.formSections = [newSection(1)];
     fe.open = true;
     fe.deleteArmed = -1;
@@ -4453,6 +4473,428 @@
     if (ok) $("data-persist").hidden = true;
   });
   if (IS_PWA && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  // ---------- timing feedback: the microphone listens while you play (D-051) ----------
+  // Each stroke the microphone hears is matched to the nearest note of the click's grid (beats,
+  // subdivisions, silenced beats and silent bars included) and its offset is shown live: a needle
+  // between early and late, the running average and the spread. When you stop, a report shows where
+  // you sit against the click, how steady you are, whether you drift, and how you got through the
+  // silent bars of a gap-click run. The click-to-microphone delay is measured once (Calibrate) or
+  // typed in. The click should come through headphones, or you say it plays through the speaker so
+  // its echo is ignored.
+  const mic = {
+    stream: null, src: null, node: null, mute: null, kind: "",
+    level: 0, flashUntil: 0,
+    pending: [], hits: [], extras: 0, unmatched: 0, echoes: 0,
+    recent: [], meta: null, lastReport: null, cal: null, calibrating: false,
+  };
+  const MIC_ERRORS = {
+    unsupported: "The microphone isn't available here. Open POCKET from your Home Screen or in a normal browser tab.",
+    denied: "POCKET can't use the microphone. Allow it for this page in your browser's settings, then try again.",
+    nodevice: "No microphone was found.",
+    error: "POCKET couldn't open the microphone.",
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const msText = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v))} ms`;
+
+  async function openMic(quiet = false) {
+    if (mic.node) return { ok: true };
+    const fail = (reason, message) => {
+      if (!quiet || reason !== "unsupported") showToast(MIC_ERRORS[reason] || MIC_ERRORS.error);
+      log(`Microphone: ${reason}${message ? ` (${message})` : ""}`, "warn");
+      return { ok: false, reason };
+    };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return fail("unsupported");
+    // A page inside another page (such as a preview) may be forbidden the microphone by its host: not something to fix in settings.
+    try { const pol = document.permissionsPolicy || document.featurePolicy; if (pol && typeof pol.allowsFeature === "function" && !pol.allowsFeature("microphone")) return fail("unsupported"); } catch { /* no policy API */ }
+    let stream;
+    try {
+      ensureAudio();
+      if (eng.ctx.state !== "running") await eng.ctx.resume();
+      // Raw signal: the browser's echo cancelling, noise suppression and levelling would blur strokes.
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (e) {
+      return fail(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "denied" : e && e.name === "NotFoundError" ? "nodevice" : "error", e && e.message);
+    }
+    try {
+      const ctx = eng.ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      let node = null;
+      if (ctx.audioWorklet && typeof AudioWorkletNode === "function") {
+        try {
+          const url = URL.createObjectURL(new Blob([ONSET.workletSource()], { type: "text/javascript" }));
+          await ctx.audioWorklet.addModule(url);
+          URL.revokeObjectURL(url);
+          node = new AudioWorkletNode(ctx, "pocket-onset", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { sensitivity: settings.micSensitivity } });
+          node.port.onmessage = (e) => onMicMessage(e.data);
+          mic.kind = "worklet";
+        } catch (e) { node = null; log(`AudioWorklet unavailable (${e.message}); listening on the page thread instead`, "warn"); }
+      }
+      if (!node) {
+        const size = 1024;
+        const detector = new ONSET.OnsetDetector(ctx.sampleRate, { sensitivity: settings.micSensitivity });
+        node = ctx.createScriptProcessor(size, 1, 1);
+        node.onaudioprocess = (ev) => {
+          const data = ev.inputBuffer.getChannelData(0);
+          const first = Math.round(ev.playbackTime * ctx.sampleRate) - size;
+          for (const o of detector.process(data, first)) onMicMessage({ type: "onset", time: o.frame / ctx.sampleRate, strength: o.strength });
+          onMicMessage({ type: "level", level: detector.level });
+        };
+        node.setSensitivity = (name) => detector.setSensitivity(name);
+        mic.kind = "script";
+      }
+      const mute = ctx.createGain();
+      mute.gain.value = 0; // the processor needs an output path to run; nothing is played back
+      src.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+      Object.assign(mic, { stream, src, node, mute });
+      setAudioSession();
+      log(`Microphone open (${mic.kind}, ${ctx.sampleRate / 1000} kHz)`);
+      renderTiming();
+      return { ok: true };
+    } catch (e) {
+      for (const t of stream.getTracks()) t.stop();
+      return fail("error", e.message);
+    }
+  }
+  function closeMic() {
+    if (!mic.node) return;
+    try { mic.src.disconnect(); mic.node.disconnect(); mic.mute.disconnect(); } catch { /* already gone */ }
+    if (mic.node.port) { try { mic.node.port.close(); } catch { /* closed */ } }
+    for (const t of mic.stream.getTracks()) t.stop();
+    Object.assign(mic, { stream: null, src: null, node: null, mute: null, kind: "", level: 0 });
+    setAudioSession();
+    renderTiming();
+  }
+  function setMicSensitivity(name) {
+    settings.micSensitivity = name;
+    if (mic.node) { if (mic.node.port) mic.node.port.postMessage({ sensitivity: name }); else if (mic.node.setSensitivity) mic.node.setSensitivity(name); }
+  }
+  function onMicMessage(m) {
+    if (m.type === "level") { mic.level = m.level; return; }
+    if (m.type !== "onset") return;
+    mic.flashUntil = performance.now() + 140;
+    if (mic.cal) { mic.cal.onsets.push({ time: m.time, strength: m.strength }); return; }
+    if (!(eng.status === "playing" || eng.status === "countIn")) return;
+    // Put the stroke on the click's clock: remove the time it took the click to reach your ears and the sound to reach the program.
+    mic.pending.push({ time: m.time - (settings.micLatency || 0) / 1000, strength: m.strength });
+  }
+  function micReset() {
+    Object.assign(mic, { pending: [], hits: [], extras: 0, unmatched: 0, echoes: 0, recent: [], lastReport: mic.lastReport });
+    mic.startedPerf = performance.now();
+    mic.meta = { date: new Date().toISOString(), bpm: settings.bpm, meter: currentMeter().label, sub: settings.subdivision, gaps: settings.gapMode !== "off" };
+    renderTimingLive();
+  }
+  /** Match the strokes that are old enough to have their neighbours; called every frame while playing. */
+  function micFrame(now) {
+    if (!mic.pending.length || !eng.plan || !(eng.status === "playing" || eng.status === "countIn")) return;
+    const ready = mic.pending.filter((o) => o.time <= now - 0.15);
+    if (!ready.length) return;
+    mic.pending = mic.pending.filter((o) => o.time > now - 0.15);
+    let grid;
+    try { grid = FEEDBACK.gridPoints(eng.plan, Math.max(0, ready[0].time - 1), ready[ready.length - 1].time + 1); } catch { return; }
+    // With the click through the speaker the microphone hears it too: a faint stroke right on a click is that echo.
+    const limit = Math.max(0.06, (settings.micEcho || 0) * 2.2);
+    const kept = settings.micMode !== "speaker" ? ready : ready.filter((o) => {
+      let best = null;
+      for (const g of grid) if (g.sounded && (best === null || Math.abs(g.time - o.time) < Math.abs(best - o.time))) best = g.time;
+      const echo = best !== null && Math.abs(o.time - best) <= 0.015 && o.strength < limit;
+      if (echo) mic.echoes++;
+      return !echo;
+    });
+    const m = FEEDBACK.matchOnsets(kept, grid);
+    for (const h of m.hits) {
+      h.bar += eng.barOffset; h.pos += eng.barOffset;
+      mic.hits.push(h);
+      mic.recent.push(h.offset * 1000);
+      if (mic.recent.length > 16) mic.recent.shift();
+      mic.last = h.offset * 1000;
+    }
+    mic.extras += m.extras.length;
+    mic.unmatched += m.unmatched.length;
+    if (m.hits.length) renderTimingLive();
+  }
+
+  // ---- live needle ----
+  const NEEDLE_RANGE = 60; // ms either side of the click
+  const needleColor = (ms) => (Math.abs(ms) <= 15 ? "var(--active)" : Math.abs(ms) <= 30 ? "var(--info)" : "var(--danger)");
+  function renderTimingLive() {
+    const box = $("timing-live");
+    if (!box) return;
+    const on = settings.listenOn && !!mic.node;
+    box.hidden = !on;
+    if (!on) return;
+    const dots = $("tl-dots");
+    const show = mic.recent.slice(-8);
+    if (dots.children.length !== 8) { dots.textContent = ""; for (let i = 0; i < 8; i++) { const d = document.createElement("span"); d.className = "tl-dot"; dots.append(d); } }
+    [...dots.children].forEach((d, i) => {
+      const k = i - (8 - show.length);
+      if (k < 0) { d.style.opacity = "0"; return; }
+      const v = Math.max(-NEEDLE_RANGE, Math.min(NEEDLE_RANGE, show[k]));
+      d.style.left = `${50 + (v / NEEDLE_RANGE) * 50}%`;
+      d.style.opacity = String(0.2 + 0.8 * ((k + 1) / show.length));
+      d.style.background = needleColor(show[k]);
+      d.dataset.latest = String(k === show.length - 1);
+    });
+    const text = $("tl-text");
+    if (!mic.hits.length) { text.textContent = eng.status === "idle" ? "Timing feedback is on. Start the click and play along." : "Listening… play along"; return; }
+    const last = mic.last, avg = mic.recent.slice(-8).reduce((a, b) => a + b, 0) / Math.min(8, mic.recent.length);
+    const mean = mic.recent.reduce((a, b) => a + b, 0) / mic.recent.length;
+    const sd = mic.recent.length > 1 ? Math.sqrt(mic.recent.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (mic.recent.length - 1)) : 0;
+    text.textContent = `${msText(last)} ${Math.abs(last) < 6 ? "on it" : last > 0 ? "late" : "early"} · average ${msText(avg)} · spread ±${Math.round(sd)} ms · ${mic.hits.length} hits`;
+  }
+  /** Level meter and hit lamp in the setup panel. */
+  function micUiFrame() {
+    if (!ts.open) return;
+    const fill = $("ts-level-fill");
+    const v = Math.min(1, Math.sqrt(mic.level) * 2.2);
+    fill.style.width = `${Math.round(v * 100)}%`;
+    $("ts-lamp").dataset.on = String(performance.now() < mic.flashUntil);
+  }
+
+  // ---- finishing a run ----
+  function micFinish() {
+    if (!mic.node && !mic.hits.length) return;
+    if (mic.pending.length && eng.plan) micFrame(Infinity);
+    const n = mic.hits.length;
+    if (n < 8) {
+      mic.pending = [];
+      if (settings.listenOn && mic.node && performance.now() - (mic.startedPerf || 0) > 6000) showToast(`Timing feedback heard only ${n} hit${n === 1 ? "" : "s"}. Check that the microphone can hear you (Set up…).`);
+      return;
+    }
+    const summary = FEEDBACK.summarize(mic.hits);
+    mic.lastReport = { summary, meta: mic.meta || {}, extras: mic.extras, unmatched: mic.unmatched, echoes: mic.echoes, mode: settings.micMode, latency: settings.micLatency };
+    settings.timingLog.unshift({
+      date: (mic.meta && mic.meta.date) || new Date().toISOString(), bpm: (mic.meta && mic.meta.bpm) || settings.bpm, meter: (mic.meta && mic.meta.meter) || "",
+      n, mean: summary.mean, sd: summary.sd, pocket: Math.round(summary.inPocket * 100), slope: summary.slope, gapDelta: summary.gapDelta,
+    });
+    settings.timingLog.length = Math.min(settings.timingLog.length, 20);
+    saveStore();
+    mic.pending = [];
+    showToast(`Timing: ${n} hits, ${msText(summary.mean)}, spread ±${Math.round(summary.sd)} ms. Open “Last report”.`);
+    renderTiming();
+  }
+
+  // ---- chips, summary ----
+  function timingSummaryText() {
+    if (!settings.listenOn) return "Off. The microphone listens while you play and shows how early or late each stroke is.";
+    if (!mic.node) return "On. The microphone opens when you press Start.";
+    const cal = settings.micLatency === null ? "not calibrated yet" : `delay ${Math.round(settings.micLatency)} ms`;
+    return `Listening · ${settings.micSensitivity} sensitivity · click through ${settings.micMode} · ${cal}`;
+  }
+  function renderTiming() {
+    const items = [
+      { id: "off", label: "Off", spoken: "Timing feedback off" }, { id: "on", label: "Listen", spoken: "Timing feedback on: listen while I play" },
+      { id: "setup", label: "Set up…", spoken: "Set up the timing feedback" }, { id: "report", label: "Last report…", spoken: "Show the last timing report" },
+    ];
+    chip(["timing-chips", "timing-chips-sheet"], items, (x) => (x.id === "off" ? !settings.listenOn : x.id === "on" && settings.listenOn), async (x) => {
+      if (x.id === "setup") { openTimingSetup(); return; }
+      if (x.id === "report") { openTimingReport(); return; }
+      if (x.id === "off") { settings.listenOn = false; closeMic(); }
+      else {
+        settings.listenOn = true;
+        const r = await openMic();
+        if (!r.ok) { settings.listenOn = false; saveStore(); renderSetup(); }
+      }
+    });
+    for (const id of ["timing-summary", "timing-summary-sheet"]) { const el = $(id); if (el) el.textContent = timingSummaryText(); }
+    renderTimingLive();
+    renderTimingSetup();
+    renderTimingReport();
+  }
+
+  // ---- setup panel ----
+  const ts = { open: false, lastFocus: null };
+  function closeTimingPanels() { closeTimingSetup(); closeTimingReport(); }
+  async function openTimingSetup() {
+    ts.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingReport();
+    ts.open = true;
+    $("timing-setup").hidden = false;
+    renderTimingSetup();
+    $("ts-title").focus({ preventScroll: true });
+  }
+  function closeTimingSetup() {
+    if (!ts.open) return;
+    ts.open = false;
+    $("timing-setup").hidden = true;
+    saveStore();
+    const back = ts.lastFocus && document.contains(ts.lastFocus) && ts.lastFocus.offsetParent ? ts.lastFocus
+      : [...document.querySelectorAll("#timing-chips .chip, #timing-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Set up"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  function renderTimingSetup() {
+    if (!ts.open) return;
+    const status = $("ts-mic");
+    status.textContent = mic.node ? `Microphone ready (${mic.kind === "worklet" ? "audio thread" : "page thread"}). Hit your drum: the lamp lights for every hit it hears.` : "The microphone is off. Turn on Listen, or press Calibrate or Open microphone.";
+    $("ts-open").hidden = !!mic.node;
+    renderChips($("ts-sens-chips"), [{ id: "low", label: "Low", note: "loud hits only" }, { id: "medium", label: "Medium" }, { id: "high", label: "High", note: "soft hits too" }], (x) => x.id === settings.micSensitivity, (x) => setMicSensitivity(x.id));
+    renderChips($("ts-mode-chips"), [{ id: "headphones", label: "Headphones", note: "the mic hears only you" }, { id: "speaker", label: "Speaker", note: "the mic also hears the click" }], (x) => x.id === settings.micMode, (x) => { settings.micMode = x.id; });
+    $("ts-latency").textContent = settings.micLatency === null ? "—" : String(Math.round(settings.micLatency * 10) / 10);
+    $("ts-latency-down").disabled = settings.micLatency === null || settings.micLatency <= 0;
+    $("ts-latency-up").disabled = settings.micLatency !== null && settings.micLatency >= 500;
+    $("ts-calibrate").disabled = mic.calibrating || isRunning();
+    if (!mic.calibrating && !$("ts-cal-status").dataset.msg) $("ts-cal-status").textContent = settings.micLatency === null ? "Not calibrated: strokes are compared with the click as heard, without correcting for the delay." : `Delay of ${Math.round(settings.micLatency)} ms is taken off every stroke.`;
+  }
+  async function calibrateMic() {
+    const status = $("ts-cal-status");
+    const say = (t) => { status.dataset.msg = "1"; status.textContent = t; };
+    if (isRunning()) { say("Stop the click first."); return; }
+    mic.calibrating = true;
+    renderTimingSetup();
+    say("Opening the microphone…");
+    const r = await openMic();
+    if (!r.ok) { mic.calibrating = false; say(MIC_ERRORS[r.reason] || MIC_ERRORS.error); renderTimingSetup(); return; }
+    try {
+      const ctx = eng.ctx;
+      const buf = pickTake(kitBuffers(settings.sound), L.downbeat);
+      const first = ctx.currentTime + 0.6;
+      const times = Array.from({ length: 8 }, (_, i) => first + i * 0.8);
+      mic.cal = { times, onsets: [] };
+      say("Listening to the click… keep the room quiet and let the device hear its own speaker.");
+      for (const t of times) { const src = ctx.createBufferSource(); src.buffer = buf; src.connect(eng.bus.click.in); src.start(t); }
+      await sleep((first - ctx.currentTime + 8 * 0.8 + 0.6) * 1000);
+      const { onsets } = mic.cal;
+      mic.cal = null;
+      const delays = [], strengths = [];
+      for (const t of times) {
+        const o = onsets.find((x) => x.time >= t - 0.02 && x.time <= t + 0.5);
+        if (o) { delays.push((o.time - t) * 1000); strengths.push(o.strength); }
+      }
+      if (delays.length < 5) {
+        say(`It only heard ${delays.length} of 8 clicks. The click has to come out of the speaker: take headphones off, turn the volume up, move closer or raise the sensitivity.`);
+      } else {
+        const med = (xs) => { const a = xs.slice().sort((p, q) => p - q); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+        const delay = med(delays);
+        const spread = Math.max(...delays) - Math.min(...delays);
+        settings.micLatency = Math.round(delay * 10) / 10;
+        settings.micEcho = med(strengths);
+        saveStore();
+        say(`Measured ${Math.round(delay)} ms (${delays.length} of 8 clicks heard${spread > 12 ? `; they varied by ${Math.round(spread)} ms, so try again in a quieter room` : ""}). It is taken off every stroke.`);
+      }
+    } finally {
+      mic.cal = null;
+      mic.calibrating = false;
+      if (!settings.listenOn) closeMic();
+      renderTiming();
+    }
+  }
+  $("ts-done").addEventListener("click", closeTimingSetup);
+  $("ts-open").addEventListener("click", async () => { const r = await openMic(); if (!r.ok) $("ts-mic").textContent = MIC_ERRORS[r.reason] || MIC_ERRORS.error; renderTimingSetup(); });
+  $("ts-calibrate").addEventListener("click", calibrateMic);
+  $("ts-latency-down").addEventListener("click", () => { settings.micLatency = Math.max(0, Math.round((settings.micLatency - 1) * 10) / 10); delete $("ts-cal-status").dataset.msg; renderTimingSetup(); saveStore(); });
+  $("ts-latency-up").addEventListener("click", () => { settings.micLatency = Math.min(500, Math.round(((settings.micLatency || 0) + 1) * 10) / 10); delete $("ts-cal-status").dataset.msg; renderTimingSetup(); saveStore(); });
+  $("ts-latency").addEventListener("click", () => openKeypad({
+    title: "Delay (ms)", value: settings.micLatency || 0, min: 0, max: 500, decimals: 0, unit: "ms", anchor: $("ts-latency"),
+    onSet: (v) => { settings.micLatency = Math.round(v); delete $("ts-cal-status").dataset.msg; renderTimingSetup(); saveStore(); },
+  }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ts.open && $("keypad").hidden) closeTimingSetup(); });
+
+  // ---- report panel ----
+  const tr = { open: false, lastFocus: null };
+  function openTimingReport() {
+    tr.lastFocus = document.activeElement;
+    if (!$("settings").hidden) closeSettings();
+    closePresets(); closeMeterEditor(); closePolyEditor(); closeTrainerEditor(); closeFormEditor(); closeTimingSetup();
+    tr.open = true;
+    $("timing-report").hidden = false;
+    renderTimingReport();
+    $("tr-title").focus({ preventScroll: true });
+  }
+  function closeTimingReport() {
+    if (!tr.open) return;
+    tr.open = false;
+    $("timing-report").hidden = true;
+    const back = tr.lastFocus && document.contains(tr.lastFocus) && tr.lastFocus.offsetParent ? tr.lastFocus
+      : [...document.querySelectorAll("#timing-chips .chip, #timing-chips-sheet .chip")].find((el) => el.offsetParent && el.textContent.startsWith("Last report"));
+    if (back) back.focus({ preventScroll: true });
+  }
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  function renderTimingReport() {
+    if (!tr.open) return;
+    const rep = mic.lastReport;
+    $("tr-empty").hidden = !!rep;
+    $("tr-body").hidden = !rep;
+    if (rep) {
+      const s = rep.summary;
+      $("tr-readout").textContent = msText(s.mean);
+      $("tr-readout").style.color = needleColor(s.mean);
+      $("tr-readout-sub").textContent = `${FEEDBACK.placement(s.mean)} · ${s.n} hits · ${FEEDBACK.consistency(s.sd)} (±${Math.round(s.sd)} ms)`;
+      const lines = [
+        `${pct(s.inPocket)} of your hits were within 20 ms of the click, ${pct(s.within30)} within 30 ms.`,
+        s.early + s.late ? `${s.early} early and ${s.late} late hits beyond 20 ms.` : "Nothing was more than 20 ms away.",
+        Math.abs(s.slope) >= 1 && s.n >= 12 ? `You ${s.slope > 0 ? "dragged" : "rushed"} by about ${Math.abs(Math.round(s.slope * 10) / 10)} ms every bar over the run.` : "No steady speeding up or slowing down.",
+      ];
+      if (s.silent.n >= 3 && s.click.n >= 3) lines.push(`Click bars: ${msText(s.click.mean)} (±${Math.round(s.click.sd)}). Silent bars: ${msText(s.silent.mean)} (±${Math.round(s.silent.sd)}).`);
+      if (s.gapDelta !== null) lines.push(`Through the silent bars you ${Math.abs(s.gapDelta) < 6 ? "held your place" : s.gapDelta > 0 ? `slid ${Math.round(s.gapDelta)} ms later` : `crept ${Math.abs(Math.round(s.gapDelta))} ms earlier`}${s.resync !== null ? `; when the click came back you ${s.resync < 6 ? "stayed on the same spot" : `moved ${Math.round(s.resync)} ms`}` : ""}.`);
+      const extra = [];
+      if (rep.unmatched) extra.push(`${rep.unmatched} sounds were too far from any click note to count`);
+      if (rep.extras) extra.push(`${rep.extras} doubled hits`);
+      if (rep.echoes) extra.push(`${rep.echoes} click echoes ignored`);
+      if (rep.latency === null || rep.latency === undefined) extra.push("the delay wasn't calibrated, so every number carries it");
+      if (extra.length) lines.push(`Left out or noted: ${extra.join(", ")}.`);
+      const ul = $("tr-lines");
+      ul.textContent = "";
+      for (const t of lines) { const li = document.createElement("li"); li.textContent = t; ul.append(li); }
+      drawHistogram(s);
+      drawByBar(s);
+    }
+    const list = $("tr-history");
+    list.textContent = "";
+    $("tr-history-empty").hidden = settings.timingLog.length > 0;
+    for (const e of settings.timingLog) {
+      const li = document.createElement("li");
+      const when = new Date(e.date);
+      li.textContent = `${Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " · "}${fmtBpm(e.bpm)} BPM${e.meter ? ` ${e.meter}` : ""} · ${e.n} hits · ${msText(e.mean)} · ±${Math.round(e.sd)} ms · ${e.pocket}% in the pocket${Math.abs(e.slope) >= 1 ? ` · ${e.slope > 0 ? "dragging" : "rushing"} ${Math.abs(e.slope)} ms/bar` : ""}`;
+      list.append(li);
+    }
+    $("tr-clear").hidden = settings.timingLog.length === 0;
+  }
+  function drawHistogram(s) {
+    const box = $("tr-hist");
+    box.textContent = "";
+    const counts = s.hist.counts, top = Math.max(1, ...counts);
+    counts.forEach((c, i) => {
+      const lo = s.hist.min + i * s.hist.bin;
+      const bar = document.createElement("span");
+      bar.className = "tr-bar";
+      bar.style.height = `${c ? Math.max(6, Math.round((c / top) * 100)) : 0}%`;
+      bar.dataset.zone = Math.abs(lo + s.hist.bin / 2) <= 20 ? "pocket" : "out";
+      bar.dataset.center = String(lo <= 0 && lo + s.hist.bin > 0);
+      bar.title = `${lo} to ${lo + s.hist.bin} ms: ${c}`;
+      box.append(bar);
+    });
+    box.setAttribute("aria-label", `Distribution of your hits from ${s.hist.min} ms early to ${s.hist.max} ms late. Most common: ${msText(s.hist.min + counts.indexOf(top) * s.hist.bin + s.hist.bin / 2)}. ${s.hist.under} earlier than ${s.hist.min} ms, ${s.hist.over} later than ${s.hist.max} ms.`);
+    const axis = $("tr-hist-axis").children;
+    axis[0].textContent = `${s.hist.min} ms early`;
+    axis[2].textContent = `late +${s.hist.max} ms`;
+    $("tr-hist-note").textContent = s.hist.under || s.hist.over ? `${s.hist.under} hits earlier and ${s.hist.over} later than the chart shows.` : "";
+  }
+  function drawByBar(s) {
+    const svg = $("tr-bars");
+    const bars = s.byBar;
+    svg.textContent = "";
+    const W = 320, H = 110, pad = 14, range = 60;
+    const ns = "http://www.w3.org/2000/svg";
+    const el = (name, attrs) => { const e = document.createElementNS(ns, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+    if (!bars.length) return;
+    const x = (i) => pad + (bars.length === 1 ? (W - 2 * pad) / 2 : (i / (bars.length - 1)) * (W - 2 * pad));
+    const y = (v) => H / 2 - (Math.max(-range, Math.min(range, v)) / range) * (H / 2 - 8);
+    const slot = (W - 2 * pad) / Math.max(1, bars.length - 1);
+    bars.forEach((b, i) => { if (b.gap) svg.append(el("rect", { x: x(i) - slot / 2, y: 0, width: slot, height: H, class: "tr-gap" })); });
+    svg.append(el("line", { x1: 0, y1: H / 2, x2: W, y2: H / 2, class: "tr-zero" }));
+    svg.append(el("rect", { x: 0, y: y(20), width: W, height: y(-20) - y(20), class: "tr-pocket" }));
+    svg.append(el("polyline", { points: bars.map((b, i) => `${x(i)},${y(b.mean)}`).join(" "), class: "tr-line" }));
+    bars.forEach((b, i) => svg.append(el("circle", { cx: x(i), cy: y(b.mean), r: 3.5, class: "tr-dot", fill: needleColor(b.mean) })));
+    const first = bars[0].bar + 1, last = bars[bars.length - 1].bar + 1;
+    svg.setAttribute("aria-label", `Average offset for each bar, from bar ${first} to bar ${last}. Shaded bars were silent.`);
+    $("tr-bars-axis").textContent = `Bars ${first} to ${last}. Above the line = late, below = early. Shaded bars were silent.`;
+  }
+  $("tr-done").addEventListener("click", closeTimingReport);
+  $("tr-clear").addEventListener("click", () => { settings.timingLog = []; saveStore(); renderTimingReport(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && tr.open) closeTimingReport(); });
 
   // ---------- boot ----------
   announceRestore();

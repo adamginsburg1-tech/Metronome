@@ -56,6 +56,14 @@
       <div class="poly-row" id="poly-row" role="img" aria-label="Cross rhythm" hidden></div>
       <p class="trainer-status" id="trainer-status" hidden></p>
       <p class="form-status" id="form-status" hidden></p>
+      <div class="timing-live" id="timing-live" hidden>
+        <div class="tl-needle" aria-hidden="true">
+          <span class="tl-zone"></span><span class="tl-center"></span>
+          <span class="tl-label tl-early">early</span><span class="tl-label tl-late">late</span>
+          <div class="tl-dots" id="tl-dots"></div>
+        </div>
+        <p class="tl-text" id="tl-text" role="status" aria-live="off"></p>
+      </div>
       <p class="gap-status" id="gap-status" hidden>Silent bar · keep going</p>
       <p class="hint">Tap a beat to change its accent: strong, group, normal, silent.</p>
     </section>
@@ -73,6 +81,11 @@
         <legend>Cross rhythm</legend>
         <div class="chips" id="poly-chips"></div>
         <p class="hint" id="poly-summary">Off</p>
+      </fieldset>
+      <fieldset class="field" id="timing-field">
+        <legend>Timing feedback</legend>
+        <div class="chips" id="timing-chips"></div>
+        <p class="hint" id="timing-summary">Off</p>
       </fieldset>
       <fieldset class="field" id="form-field">
         <legend>Song form</legend>
@@ -457,6 +470,71 @@
     <p class="hint" id="fe-status" role="status" aria-live="polite"></p>
   </section>
 
+  <!-- Timing feedback setup: the microphone, how loud, where the click plays, and the delay. -->
+  <section class="popover timing-setup" id="timing-setup" role="dialog" aria-modal="false" aria-labelledby="ts-title" hidden>
+    <div class="popover-head">
+      <h2 id="ts-title" tabindex="-1">Timing feedback</h2>
+      <button type="button" class="btn primary" id="ts-done">Done</button>
+    </div>
+    <p class="hint" id="ts-mic" role="status" aria-live="polite"></p>
+    <div class="ts-meter">
+      <div class="ts-level" role="img" aria-label="Microphone level"><span id="ts-level-fill"></span></div>
+      <span class="ts-lamp" id="ts-lamp" data-on="false" aria-hidden="true">hit</span>
+    </div>
+    <div class="actions"><button type="button" class="btn" id="ts-open">Open microphone</button></div>
+    <fieldset class="field">
+      <legend>Sensitivity</legend>
+      <div class="chips" id="ts-sens-chips"></div>
+      <p class="hint">Raise it if soft strokes are missed, lower it if the room or the click sets it off.</p>
+    </fieldset>
+    <fieldset class="field">
+      <legend>The click plays through</legend>
+      <div class="chips" id="ts-mode-chips"></div>
+      <p class="hint">With the speaker, a faint sound right on the click is ignored as its echo; play louder than the click so your hits count.</p>
+    </fieldset>
+    <fieldset class="field">
+      <legend>Delay between the click and the microphone</legend>
+      <div class="me-stepper">
+        <button type="button" class="btn" id="ts-latency-down" aria-label="One millisecond less">−</button>
+        <button type="button" class="btn me-beats" id="ts-latency" aria-label="Delay in milliseconds. Tap to type a number.">—</button>
+        <button type="button" class="btn" id="ts-latency-up" aria-label="One millisecond more">+</button>
+        <span class="cc-label">ms</span>
+      </div>
+      <div class="actions"><button type="button" class="btn" id="ts-calibrate">Calibrate</button></div>
+      <p class="hint" id="ts-cal-status" role="status" aria-live="polite"></p>
+      <p class="hint">Calibrate with the click coming out of the speaker, volume up, in a quiet room. It plays 8 clicks and measures how long they take to arrive. Bluetooth headphones add a lot: calibrate again, or type the delay in.</p>
+    </fieldset>
+  </section>
+
+  <!-- Timing report: how the last run went. -->
+  <section class="popover timing-report" id="timing-report" role="dialog" aria-modal="false" aria-labelledby="tr-title" hidden>
+    <div class="popover-head">
+      <h2 id="tr-title" tabindex="-1">Timing report</h2>
+      <button type="button" class="btn primary" id="tr-done">Done</button>
+    </div>
+    <p class="hint" id="tr-empty">No report yet. Turn on Listen, start the click and play along for a minute, then stop.</p>
+    <div id="tr-body">
+      <div class="me-readout" aria-live="polite">
+        <strong id="tr-readout">+0 ms</strong>
+        <span id="tr-readout-sub"></span>
+      </div>
+      <ul class="tr-lines" id="tr-lines"></ul>
+      <h3 class="subhead">How your hits landed</h3>
+      <div class="tr-hist-wrap">
+        <div class="tr-hist" id="tr-hist" role="img"></div>
+        <div class="tr-hist-axis" id="tr-hist-axis" aria-hidden="true"><span>−100 ms early</span><span>0</span><span>late +100 ms</span></div>
+      </div>
+      <p class="hint" id="tr-hist-note"></p>
+      <h3 class="subhead">Bar by bar</h3>
+      <svg class="tr-bars" id="tr-bars" viewBox="0 0 320 110" role="img" preserveAspectRatio="none"></svg>
+      <p class="hint" id="tr-bars-axis"></p>
+    </div>
+    <h3 class="subhead">Recent runs</h3>
+    <p class="hint" id="tr-history-empty">Runs of 8 hits or more are kept here.</p>
+    <ol class="tr-history" id="tr-history"></ol>
+    <div class="popover-actions"><button type="button" class="btn danger" id="tr-clear" hidden>Clear history</button></div>
+  </section>
+
   <section class="keypad" id="keypad" role="dialog" aria-modal="false" aria-labelledby="keypad-title" hidden>
     <div class="keypad-head">
       <span id="keypad-title">Set tempo</span>
@@ -510,6 +588,12 @@
           <div class="chips" id="trainer-chips-sheet"></div>
           <p class="hint" id="trainer-summary-sheet">Off</p>
           <p class="hint">Speeds up or slows down by a set amount every few bars, always on a bar line, and puts the tempo back when you stop.</p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Timing feedback</legend>
+          <div class="chips" id="timing-chips-sheet"></div>
+          <p class="hint" id="timing-summary-sheet">Off</p>
+          <p class="hint">The microphone listens while the click plays and shows how early or late each of your strokes is, then reports how steady you were. Audio from the microphone never leaves this device.</p>
         </fieldset>
         <fieldset class="field">
           <legend>Song form</legend>

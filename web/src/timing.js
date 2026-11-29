@@ -384,9 +384,10 @@
     /**
      * Audible events with t0 <= time < t1, in order. Adjacent windows never repeat
      * or skip. With { includeGaps: true }, clicks in gap bars are included with
-     * `gap: true` (for the beat lights) instead of being left out.
+     * `gap: true` (for the beat lights) instead of being left out. With
+     * `includeMuted`, silenced beats are returned too (level 0): the full grid.
      */
-    eventsIn(t0, t1, { includeGaps = false } = {}) {
+    eventsIn(t0, t1, { includeGaps = false, includeMuted = false } = {}) {
       const out = [];
       if (!(t1 > t0)) return out;
       for (let i = 0; i < this._r.length; i++) {
@@ -400,7 +401,7 @@
           const g = r.startGrid + k;
           const gi = g % p.eventsPerBar;
           const level = levelAt(p, gi);
-          if (level === LEVEL.muted) continue;
+          if (level === LEVEL.muted && !includeMuted) continue;
           const bar = r.firstBar + Math.floor(g / p.eventsPerBar);
           const gap = r.segment.role === "music" && this.isGapBar(bar);
           if (gap && !includeGaps) continue;
