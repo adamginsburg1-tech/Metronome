@@ -420,3 +420,18 @@ Portrait phones (≤ 600 px wide) in the Command Center layout no longer get one
   the knob is hidden (−5…+5, Tap and the number pad set the tempo).
 - Groove grid scrolls sideways with the lane names pinned.
 Landscape phones keep the two-column layout; the Clean layout is unchanged.
+
+## D-045 — Landscape phone layout
+Phones held sideways (landscape, ≤ 500 px tall) showed the iPad's two columns
+stacked into a 3,000 px page whose first screen was only the tempo display.
+Now, in the Command Center layout:
+- **Left rail:** the four tabs (Click, Songs, Groove, Practice) stacked vertically.
+- **Right column:** status, Settings, bar and time, Pause, and a tall Start/Stop
+  key — always reachable, never scrolling away.
+- **Between them:** one scrolling column; the first screen shows the tempo display,
+  −5…+5, Tap and the beat lights.
+- Settings, the Presets popover and the number pad fill the height between the
+  rails (number pad: readout and Cancel/Set left, digits right) so Start/Stop
+  stay usable while they are open.
+- The brand stays in the page as a visually hidden heading for screen readers.
+Portrait phone, iPad and the Clean layout are unchanged.

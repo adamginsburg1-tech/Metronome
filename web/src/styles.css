@@ -931,7 +931,7 @@ button { cursor: pointer; }
 /* iPhone layout (D-044): portrait phones get a tab bar (Click · Songs · Groove ·
    Practice) and an always-reachable Start/Stop bar instead of one long scroll. */
 .phone-tabs { display: none; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
   :root[data-layout="dense"] { --transport-h: 136px; }
   :root[data-layout="dense"][data-workspace="practice"] { --transport-h: 136px; }
   [data-layout="dense"] .app { padding-inline: 10px; }
@@ -979,4 +979,83 @@ button { cursor: pointer; }
   .groove-lane, .groove-count > span:first-child { position: sticky; left: 0; z-index: 1; box-shadow: -11px 0 0 0 var(--lcd, var(--canvas)), 3px 0 0 0 var(--lcd, var(--canvas)); }
   .groove-lane { font-size: 11px; padding: 0 6px; }
   .groove-count > span:first-child { background: var(--lcd, var(--canvas)); }
+}
+
+/* Landscape phone (D-045): tabs in a left rail, Settings + Start/Pause/Stop in a
+   right column, the content scrolling between them. The first screen shows the
+   tempo, −5…+5 and the beat lights without scrolling. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-layout="dense"], :root[data-layout="dense"][data-workspace="practice"] { --transport-h: 0px; }
+  [data-layout="dense"] .app {
+    max-width: none;
+    padding: 0 calc(132px + env(safe-area-inset-right, 0px)) 16px calc(76px + env(safe-area-inset-left, 0px));
+  }
+  /* Kept for screen readers (the page heading), hidden visually */
+  [data-layout="dense"] .brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [data-layout="dense"] .topbar {
+    position: fixed; top: 0; right: 0; z-index: 6; box-sizing: border-box;
+    width: calc(128px + env(safe-area-inset-right, 0px)); padding: 6px calc(6px + env(safe-area-inset-right, 0px)) 6px 6px;
+    background: var(--canvas); border-left: 1px solid var(--line);
+  }
+  [data-layout="dense"] .topbar-end { flex-direction: column; align-items: stretch; gap: 6px; width: 100%; }
+  [data-layout="dense"] .topbar-end .pill { min-height: 32px; justify-content: center; }
+  [data-layout="dense"] .settings-btn { width: 100%; justify-content: center; }
+
+  [data-layout="dense"] .transport {
+    top: 96px; left: auto; right: 0; bottom: 0; box-sizing: border-box; z-index: 6;
+    width: calc(128px + env(safe-area-inset-right, 0px));
+    padding: 0 calc(6px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) 6px;
+    background: var(--canvas); border-top: 0; border-left: 1px solid var(--line);
+    backdrop-filter: none; -webkit-backdrop-filter: none; display: flex; flex-direction: column;
+  }
+  [data-layout="dense"] .transport-inner { flex: 1; flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; }
+  [data-layout="dense"] .position { order: -1; text-align: center; min-width: 0; }
+  [data-layout="dense"] .transport .secondary { order: 0; min-height: 44px; min-width: 0; padding: 0 8px; }
+  [data-layout="dense"] .start { order: 1; flex: 1; min-height: 64px; font-size: 17px; letter-spacing: 0.12em; line-height: 1.2; padding: 0 6px; }
+
+  [data-layout="dense"] .phone-tabs {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 6; margin: 0; box-sizing: border-box;
+    width: calc(72px + env(safe-area-inset-left, 0px)); padding: 6px 6px 6px calc(6px + env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 4px; background: var(--canvas); border-right: 1px solid var(--line);
+  }
+  [data-layout="dense"] .phone-tabs button { flex: 1; min-height: 44px; }
+
+  /* One column that scrolls; hidden tabs stay hidden */
+  :root[data-layout="dense"] .layout { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "now" "keys" "engine" "setlist" "notes" "groove"; padding-top: 8px; }
+  [data-layout="dense"] .practice-setup { grid-template-columns: minmax(0, 1fr); }
+  [data-layout="dense"] .bpm { font-size: 60px; }
+  [data-layout="dense"] .tempo { padding: 8px 12px; }
+  [data-layout="dense"] .lcd-lines { font-size: 12px; }
+  [data-layout="dense"] .nudge { min-height: 44px; }
+  [data-layout="dense"] .beat { width: 40px; height: 40px; }
+  [data-layout="dense"] .banner { margin-top: 8px; }
+
+  /* Settings fills the height and stops short of the right column, so Start/Stop
+     stay reachable (the sheet is non-modal on purpose). */
+  [data-layout="dense"] .sheet, [data-layout="dense"] .scrim { top: 0 !important; bottom: 0 !important; right: calc(128px + env(safe-area-inset-right, 0px)) !important; left: auto; }
+  [data-layout="dense"] .scrim { left: 0 !important; }
+  [data-layout="dense"] .sheet { width: min(460px, calc(100% - 128px - 72px)); border-radius: 0; border-top: 0; border-left: 1px solid var(--line); padding-top: 0; }
+  [data-layout="dense"] .sheet-head { padding-block: 8px 6px; }
+
+  /* Presets popover: full height between the rails, scrolling inside */
+  [data-layout="dense"] .popover {
+    top: 8px !important; bottom: 8px !important; left: calc(76px + env(safe-area-inset-left, 0px)) !important;
+    right: calc(132px + env(safe-area-inset-right, 0px)) !important; width: auto !important; max-height: none !important;
+    box-sizing: border-box; overflow-y: auto;
+  }
+
+  /* Number pad: readout and buttons left, digits right, centred in the content area */
+  [data-layout="dense"] .keypad {
+    top: 8px !important; bottom: 8px; left: calc(76px + env(safe-area-inset-left, 0px)) !important; right: calc(132px + env(safe-area-inset-right, 0px));
+    width: auto; box-sizing: border-box; padding: 10px 12px; gap: 6px 14px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); grid-template-rows: auto auto 1fr;
+    grid-template-areas: "head keys" "note keys" "actions keys";
+  }
+  [data-layout="dense"] .keypad[hidden] { display: none; }
+  [data-layout="dense"] .keypad-head { grid-area: head; flex-direction: column; align-items: flex-start; gap: 2px; }
+  [data-layout="dense"] .keypad-value { text-align: left; font-size: 44px; }
+  [data-layout="dense"] .keypad-note { grid-area: note; }
+  [data-layout="dense"] .keypad-actions { grid-area: actions; align-self: end; }
+  [data-layout="dense"] .keypad-keys { grid-area: keys; grid-auto-rows: minmax(44px, 1fr); gap: 6px; }
+  [data-layout="dense"] .keypad-keys button { min-height: 44px; height: 100%; font-size: 22px; }
 }

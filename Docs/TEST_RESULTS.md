@@ -423,3 +423,14 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   playing; tab survives reload; lane names stay pinned while the grid scrolls.
 - **iPad width (1180 px):** tab bar hidden, layout unchanged.
 - **axe-core at phone width:** 0 violations. **Node:** 48 tests pass.
+
+## Landscape phone layout (D-045)
+- **Browser (iPhone 15 landscape, 734 × 343 and 852 × 393):** page height Click
+  1,194 px (was 3,035), Songs 700, Groove 1,496, Practice 1,432; no sideways
+  overflow; Start, Pause, Resume and Stop from the right column; Practice tab
+  locked while playing; Settings, Presets and the number pad all fit on screen
+  with the right column still visible.
+- **Unchanged:** portrait iPhone (tabs at the bottom), iPad at 1180 × 820 and
+  1024 × 768 (no tab bar), charts, Practice, accessibility (axe 0 violations on
+  all four landscape tabs after restoring the hidden page heading).
+- **Node:** 48 tests pass.
