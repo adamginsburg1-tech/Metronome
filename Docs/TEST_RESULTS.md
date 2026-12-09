@@ -547,3 +547,17 @@ console errors. Screenshot reviewed. Not yet tried on the iPad.
   real run credited 4.2 s on a 4.2 s run and 6.3 s after pause, resume and stop; opens from Practice
   and from Settings › Data; the empty state shows hints; axe 0 violations; fits at iPad, iPhone
   portrait and landscape. A charts-squashed-to-nothing bug in scrolling panels was found and fixed.
+
+## Starting instantly (D-053)
+- **Measured (desktop Chromium, tap → first click due):** before: repeat presses 121–136 ms, first
+  press 145–177 ms. After: repeat presses 41 ms; first press after touching the app 45–46 ms; first
+  press ever 164 ms (the engine has to start); with Keep audio ready off, as before (118–140 ms).
+- **Behaviour (browser):** cold: touch-down does not start, release does; warm: touch-down starts, the
+  release does not toggle again, a second touch pauses and a third resumes; keyboard Enter toggles once;
+  25 rapid starts and stops: 0 missed clicks, no hiccup message; the silent-mode track plays after the
+  first touch, stays after Stop, is paused after the idle time and plays again after the next touch; with
+  the setting off it is only held while playing; turning it on in Settings › iPad starts it; with Listen on
+  the first touch opens the (simulated) microphone and the next Start is "audio was ready, first click in
+  40 ms". Full regression (Node 101, layouts, axe, charts, backup, forms, mic) unchanged.
+- **Not measured:** an iPad (engine wake-up, silent-mode track, touch contact time, whether Safari
+  treats the warm-up gestures as expected), and Bluetooth output delay.

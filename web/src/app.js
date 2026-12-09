@@ -10,7 +10,9 @@
 
   const LOOKAHEAD = 0.15;   // seconds scheduled ahead (plan §06: start at 100–200 ms)
   const TICK_MS = 25;
-  const START_DELAY = 0.12; // first click this long after Start
+  const START_DELAY = 0.12; // first click this long after Start when audio still has to wake up (D-053)
+  const START_DELAY_WARM = 0.04; // ...and when it is already running, so Start is felt at once
+  const READY_IDLE_MS = window.POCKET_READY_MS || 180000; // "keep audio ready" lets go after this long unused
   const MIN_LEAD = 0.003;   // never schedule closer than this to "now"
   const IS_PWA = window.POCKET_PWA === true;
 
@@ -152,7 +154,7 @@
         awake: settings.awake, routeStop: settings.routeStop, playOnSilent: settings.playOnSilent, concept: settings.concept, settingsTab: settings.settingsTab,
         workspace: settings.workspace, phoneTab: settings.phoneTab, trainerOn: settings.trainerOn, trainerEvery: settings.trainerEvery, trainerAmount: settings.trainerAmount, trainerUp: settings.trainerUp, trainerTarget: settings.trainerTarget, trainerEnd: settings.trainerEnd, polyOn: settings.polyOn, polyNotes: settings.polyNotes, polyBeats: settings.polyBeats, polySound: settings.polySound, routines, routineId, routineWorking: routineCfg, sessions, presets, presetId: settings.presetId,
         gapMode: settings.gapMode, gapPlay: settings.gapPlay, gapMute: settings.gapMute, gapPercent: settings.gapPercent, gapSeed: settings.gapSeed, gapHideLights: settings.gapHideLights, swing: settings.swing, layout: settings.layout, tempoLock: settings.tempoLock, presetNotes, userMeters, lastBackup: settings.lastBackup, formOn: settings.formOn, formSections: settings.formSections, songEnd: settings.songEnd,
-        listenOn: settings.listenOn, micSensitivity: settings.micSensitivity, micMode: settings.micMode, micLatency: settings.micLatency, micEcho: settings.micEcho, timingLog: settings.timingLog, practiceDays: settings.practiceDays, weeklyGoal: settings.weeklyGoal,
+        keepReady: settings.keepReady, listenOn: settings.listenOn, micSensitivity: settings.micSensitivity, micMode: settings.micMode, micLatency: settings.micLatency, micEcho: settings.micEcho, timingLog: settings.timingLog, practiceDays: settings.practiceDays, weeklyGoal: settings.weeklyGoal,
         grooveOn: settings.grooveOn, grooveId: settings.grooveId, kickVoice: settings.kickVoice, grooveLanes: settings.grooveLanes, mix: settings.mix, userGrooves, answers, notes: $("notes").value,
       }));
     } catch { /* storage unavailable: fine */ }
@@ -194,6 +196,8 @@
     settingsTab: ["click", "sound", "look", "ipad", "test"].includes(stored.settingsTab) ? stored.settingsTab : "click",
     workspace: stored.workspace === "practice" ? "practice" : "click",
     lastBackup: typeof stored.lastBackup === "string" ? stored.lastBackup : null,
+    // Start instantly (D-053): hold the audio ready between runs, and let go after a few idle minutes.
+    keepReady: stored.keepReady !== false,
     // Timing feedback (D-051): the microphone listens while the click plays.
     listenOn: stored.listenOn === true,
     micSensitivity: ["low", "medium", "high"].includes(stored.micSensitivity) ? stored.micSensitivity : "medium",
@@ -527,6 +531,9 @@
 
   async function start(isResume = false) {
     if (isRunning()) return;
+    const wasWarm = audioWarm(); // decided before any waiting: is everything already awake?
+    const startDelay = wasWarm ? START_DELAY_WARM : START_DELAY;
+    document.documentElement.dataset.starting = "1"; // the key looks pressed at once, before audio is up
     hideBanner();
     try {
       setAudioSession();
@@ -543,9 +550,9 @@
       const pattern = practice ? routinePattern(rt.stages[rt.resumeStage].sub) : form ? form.pattern : currentPattern();
       const tempo = practice ? routineTempo(rt.stages[rt.resumeStage].bpm) : form ? form.tempo : currentTempo();
       const countIn = practice ? 1 : countInFor(isResume);
-      if (practice) buildRoutinePlan(rt.resumeStage, eng.ctx.currentTime + START_DELAY);
-      else if (form) { eng.plan = form.build(countIn, eng.ctx.currentTime + START_DELAY); eng.form.endTime = eng.plan.endTime; }
-      else eng.plan = T.PlaybackPlan.click({ pattern, tempo, countInBars: countIn, startTime: eng.ctx.currentTime + START_DELAY, gaps: currentGaps() });
+      if (practice) buildRoutinePlan(rt.resumeStage, eng.ctx.currentTime + startDelay);
+      else if (form) { eng.plan = form.build(countIn, eng.ctx.currentTime + startDelay); eng.form.endTime = eng.plan.endTime; }
+      else eng.plan = T.PlaybackPlan.click({ pattern, tempo, countInBars: countIn, startTime: eng.ctx.currentTime + startDelay, gaps: currentGaps() });
       eng.scheduledUntil = eng.plan.startTime;
       eng.visual = [];
       eng.polyVisual = [];
@@ -568,10 +575,11 @@
       eng.hasStarted = true;
       stats.starts++;
       setStatus(countIn > 0 ? "countIn" : "playing");
-      log(`${isResume ? "Resume" : "Start"}: ${fmtBpm(tempo.bpm)} BPM, ${pattern.meter.label}, subdivision ${pattern.subdivision}, count-in ${countIn}`);
+      log(`${isResume ? "Resume" : "Start"} (${wasWarm ? "audio was ready" : "audio woke up"}, first click in ${Math.round(startDelay * 1000)} ms): ${fmtBpm(tempo.bpm)} BPM, ${pattern.meter.label}, subdivision ${pattern.subdivision}, count-in ${countIn}`);
       startTimer();
       schedule();
     } catch (err) {
+      delete document.documentElement.dataset.starting;
       setStatus(isResume ? "paused" : "idle");
       log(`Start failed: ${err.message}`, "warn");
       showBanner("No sound yet. Check the volume and that the iPad isn't muted, then press Start.");
@@ -643,7 +651,7 @@
   function stop(reason, cause = "") {
     if ((eng.status === "idle" || eng.status === "interrupted") && !reason) return;
     silence();
-    stopSilentTrack();
+    if (reason || !settings.keepReady) stopSilentTrack(); else armReadyTimer(); // stay ready for the next run
     micFinish();
     endTrainer();
     endForm();
@@ -662,6 +670,7 @@
 
   function setStatus(s) {
     eng.status = s;
+    delete document.documentElement.dataset.starting;
     const pill = $("status-pill");
     pill.dataset.state = s;
     pill.textContent = { idle: "Ready", countIn: "Count-in", playing: "Running", paused: "Paused", interrupted: "Stopped" }[s];
@@ -1363,7 +1372,6 @@
     saveStore();
   }
 
-  $("start").addEventListener("click", () => (isRunning() ? stop() : eng.status === "paused" ? start(true) : start()));
   $("pause").addEventListener("click", () => (isRunning() ? pause() : eng.status === "paused" ? stop() : null));
   $("banner-dismiss").addEventListener("click", () => { hideBanner(); if (eng.status === "interrupted") setStatus("idle"); });
   // Hardware keyboard tempo (HIG › Steppers: a modifier for bigger steps): ↑/↓ ±1, Shift ±5.
@@ -2291,7 +2299,6 @@
     const target = presets[i < 0 ? 0 : i + dir];
     if (target) loadPreset(target);
   }
-  $("cc-play").addEventListener("click", () => (isRunning() ? pause() : eng.status === "paused" ? start(true) : start()));
   $("cc-stop").addEventListener("click", () => stop());
   $("cc-prev").addEventListener("click", () => stepSong(-1));
   $("cc-next").addEventListener("click", () => stepSong(1));
@@ -5040,6 +5047,75 @@
   $("open-progress-data").addEventListener("click", openProgress);
   $("pg-done").addEventListener("click", closeProgress);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pg.open) closeProgress(); });
+
+  // ---------- starting instantly (D-053) ----------
+  // What makes Start feel late: waking the audio engine, building the click, starting the silent-mode
+  // track, the delay before the first click, and, on a touch screen, waiting for the finger to lift.
+  // So: the first touch anywhere builds everything and unlocks audio; with "keep audio ready" the
+  // silent-mode track keeps playing between runs (and lets go after a few idle minutes or when you
+  // leave the app); when everything is awake the first click comes 40 ms after the tap instead of
+  // 120 ms; and Play/Start react when touched, not when released.
+  let readyTimer = null;
+  let unlocking = false;
+  /** Everything Start needs is already running: no waiting on the engine, the track or the microphone. */
+  const audioWarm = () => !!eng.ctx && eng.ctx.state === "running" && (!settings.playOnSilent || silentState.status === "on") && (!settings.listenOn || !!mic.node);
+  /** First touch (pointer down): build what can be built without a gesture. */
+  function prepareAudio() {
+    try { ensureAudio(); } catch { return; }
+    try {
+      if (settings.polyOn) kitBuffers(settings.polySound);
+      if (settings.grooveOn && DRUM_VOICES.length) drumBuffers();
+    } catch { /* built when first needed */ }
+  }
+  /** Touch released, key pressed or click: the gestures browsers accept for starting audio. */
+  async function unlockAudio() {
+    if (!eng.ctx || unlocking) return;
+    unlocking = true;
+    try {
+      armReadyTimer();
+      if (settings.keepReady && settings.playOnSilent) { setAudioSession(); startSilentTrack(); } // synchronously, inside the gesture
+      if (eng.ctx.state === "suspended") { try { await eng.ctx.resume(); } catch { /* the next gesture tries again */ } }
+      if (settings.keepReady && settings.listenOn && !mic.node && !mic.warmTried) { mic.warmTried = true; openMic(true); }
+    } finally { unlocking = false; }
+  }
+  function armReadyTimer() {
+    clearTimeout(readyTimer);
+    if (settings.keepReady) readyTimer = setTimeout(releaseReady, READY_IDLE_MS);
+  }
+  /** Let go of the audio session (other apps can play again) once POCKET has sat idle. */
+  function releaseReady() {
+    clearTimeout(readyTimer);
+    if (isRunning() || eng.status === "paused") { armReadyTimer(); return; }
+    stopSilentTrack();
+    if (eng.ctx && eng.ctx.state === "running") eng.ctx.suspend().catch(() => {});
+    log("Audio released (idle); the next touch wakes it");
+  }
+  document.addEventListener("pointerdown", prepareAudio, { capture: true, passive: true });
+  for (const type of ["pointerup", "touchend", "click", "keydown"]) document.addEventListener(type, unlockAudio, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !isRunning() && eng.status !== "paused") releaseReady(); });
+  /** Run `action` when the key is touched if everything is awake (else when it is released, as before). */
+  function onPress(el, action) {
+    let swallowClickUntil = 0;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.isPrimary === false || !audioWarm()) return;
+      swallowClickUntil = performance.now() + 800; // the click that follows this press is not a second press
+      action();
+    });
+    el.addEventListener("click", () => {
+      if (performance.now() < swallowClickUntil) { swallowClickUntil = 0; return; }
+      action();
+    });
+  }
+  onPress($("start"), () => (isRunning() ? stop() : eng.status === "paused" ? start(true) : start()));
+  onPress($("cc-play"), () => (isRunning() ? pause() : eng.status === "paused" ? start(true) : start()));
+  $("opt-ready").checked = settings.keepReady;
+  $("opt-ready").addEventListener("change", (e) => {
+    settings.keepReady = e.target.checked;
+    saveStore();
+    if (settings.keepReady) { armReadyTimer(); if (settings.playOnSilent) { setAudioSession(); startSilentTrack(); } }
+    else if (!isRunning() && eng.status !== "paused") { clearTimeout(readyTimer); stopSilentTrack(); }
+    log(`Keep audio ready: ${settings.keepReady ? "on" : "off"}`);
+  });
 
   // ---------- boot ----------
   announceRestore();

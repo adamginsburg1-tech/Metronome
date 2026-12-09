@@ -1168,3 +1168,7 @@ button { cursor: pointer; }
 
 /* Panels scroll; their contents (charts above all) keep their size instead of being squashed to fit. */
 .popover > * { flex-shrink: 0; }
+
+/* Starting instantly (D-053): react when touched, look pressed at once, and never let a drag on these keys scroll the page. */
+#start, #cc-play { touch-action: none; }
+[data-starting="1"] #cc-play, [data-starting="1"] #start { filter: brightness(1.15); transform: translateY(1px); }

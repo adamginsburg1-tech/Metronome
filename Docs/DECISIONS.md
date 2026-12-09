@@ -603,3 +603,30 @@ says about how you are doing:
 - The pure date, streak and series logic is in `src/progress.js` (tested with fixed dates, month and
   year ends and daylight-saving changes). Panels no longer squash their contents: the Progress charts
   exposed that every scrolling panel let its children shrink; they now keep their size and scroll.
+
+## D-053 — Starting instantly
+Measured in a desktop browser (time from the tap to the moment the first click is due to sound,
+not counting the device's own output delay): repeat presses took 121–136 ms (120 ms of it was a
+fixed safety delay; the code itself needs 1–16 ms) and the first press 145–177 ms (engine wake-up,
+click build, silent-mode track). On an iPad the engine and the silent-mode track take longer, and
+a touch only registered when the finger lifted. Changes:
+- **Short delay when everything is awake:** 40 ms instead of 120 ms when the audio engine is running,
+  the silent-mode track is playing and (if Listen is on) the microphone is open; the longer delay
+  stays for a cold start. Decided before any waiting. 25 rapid start/stop cycles dropped no clicks.
+- **The first touch warms everything:** the first touch anywhere builds the audio engine, the click
+  sound (and the cross-rhythm and groove sounds if they are on); the gestures browsers accept
+  (touch released, key, click) resume the engine, start the silent-mode track and, if Listen is on,
+  open the microphone. So even the first press of Play is warm.
+- **Keep audio ready** (Settings › iPad, on by default): the silent-mode track keeps playing between
+  runs so Start never waits for it, and everything lets go 3 minutes after the last touch, or at once
+  when you leave the app or turn the setting off. The cost: while ready, POCKET holds the iPad's audio
+  session, so music in another app pauses. With it off, behaviour is as before (the track starts at
+  Start and stops at Stop).
+- **React on touch, not release:** Play and the bottom Start bar act the moment they are touched when
+  everything is awake (saves the time a finger stays down, typically 60–150 ms); when it is not awake,
+  or from the keyboard, they act on the click as before. The click that follows a touch is not a second
+  press. These two keys have `touch-action: none` so a drag on them cannot scroll the page.
+- **Instant look:** the key looks pressed straight away, before audio is up.
+- **What is left:** the count-in (one bar by default: 2 s at 120 BPM; set Count-in to Off or "First
+  start only"), the device's output delay, and above all **Bluetooth headphones** (typically 150–250 ms,
+  nothing an app can remove); use wired headphones or the speaker for the tightest feel.
