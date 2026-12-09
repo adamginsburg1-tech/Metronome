@@ -11,7 +11,9 @@
   const LOOKAHEAD = 0.15;   // seconds scheduled ahead (plan §06: start at 100–200 ms)
   const TICK_MS = 25;
   const START_DELAY = 0.12; // first click this long after Start when audio still has to wake up (D-053)
-  const START_DELAY_WARM = 0.04; // ...and when it is already running, so Start is felt at once
+  let lastPress = -1e9;
+  for (const ev of ["pointerdown", "keydown", "click"]) addEventListener(ev, () => { if (performance.now() - lastPress > 50) lastPress = performance.now(); }, true);
+  const START_DELAY_WARM = 0.008; // ...and when it is already running, so Start is felt at once
   const READY_IDLE_MS = window.POCKET_READY_MS || 180000; // "keep audio ready" lets go after this long unused
   const MIN_LEAD = 0.003;   // never schedule closer than this to "now"
   const IS_PWA = window.POCKET_PWA === true;
@@ -554,6 +556,8 @@
       else if (form) { eng.plan = form.build(countIn, eng.ctx.currentTime + startDelay); eng.form.endTime = eng.plan.endTime; }
       else eng.plan = T.PlaybackPlan.click({ pattern, tempo, countInBars: countIn, startTime: eng.ctx.currentTime + startDelay, gaps: currentGaps() });
       eng.scheduledUntil = eng.plan.startTime;
+      stats.lastStartMs = performance.now() - lastPress < 1000 ? performance.now() - lastPress + startDelay * 1000 : null;
+      eng.firstWindow = wasWarm; // first pass may play a click up to 30 ms late rather than drop it
       eng.visual = [];
       eng.polyVisual = [];
       eng.polyNext = null;
@@ -725,7 +729,9 @@
     applyPending();
 
     let from = eng.scheduledUntil;
-    if (from < now + MIN_LEAD) {
+    const grace = eng.firstWindow ? 0.03 : 0;
+    eng.firstWindow = false;
+    if (from < now + MIN_LEAD - grace) {
       const missed = eng.plan.eventsIn(from, now + MIN_LEAD);
       if (missed.length) {
         stats.missed += missed.length;
@@ -1284,6 +1290,7 @@
       ["Missed clicks", String(stats.missed), stats.missed ? "bad" : stats.scheduled ? "good" : ""],
       ["Worst timer gap", stats.worstGapVisible ? `${stats.worstGapVisible.toFixed(0)} ms` : "–", stats.worstGapVisible > LOOKAHEAD * 1000 ? "bad" : ""],
       ["Worst gap, hidden", stats.worstGapHidden ? `${stats.worstGapHidden.toFixed(0)} ms` : "–", stats.worstGapHidden > LOOKAHEAD * 1000 ? "bad" : ""],
+      ["Last start: tap to click", stats.lastStartMs == null ? "–" : `${stats.lastStartMs.toFixed(0)} ms (+ touch ≈ 8–16)`, ""],
       ["Tightest lead", Number.isFinite(stats.minHeadroom) ? `${(stats.minHeadroom * 1000).toFixed(1)} ms` : "–", ""],
       ["Audio vs system clock", stats.driftPpm === null ? "needs 10 s" : `${stats.driftPpm >= 0 ? "+" : ""}${stats.driftPpm.toFixed(1)} ppm`, ""],
       ["Interruptions", String(stats.interruptions), stats.interruptions ? "bad" : ""],

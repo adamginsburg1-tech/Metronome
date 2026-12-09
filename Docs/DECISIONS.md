@@ -630,3 +630,6 @@ a touch only registered when the finger lifted. Changes:
 - **What is left:** the count-in (one bar by default: 2 s at 120 BPM; set Count-in to Off or "First
   start only"), the device's output delay, and above all **Bluetooth headphones** (typically 150–250 ms,
   nothing an app can remove); use wired headphones or the speaker for the tightest feel.
+
+## D-054 — Start latency toward 10 ms
+Warm start delay 40 → 8 ms; the first scheduling pass may play a click up to 30 ms late instead of dropping it (Web Audio plays past-time starts at once). Test tab shows "Last start: tap to click". Desktop Chromium: tap → click due ≈ 9 ms (was 41). Not included: touchscreen sensing (~8–16 ms) and device output buffer (iOS ~10–25 ms; Bluetooth 150–250 ms). Below ~20 ms total on iPad likely needs native AVAudioEngine. Unverified on iPad.
